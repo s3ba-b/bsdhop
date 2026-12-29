@@ -157,19 +157,6 @@ The order is recommended, but not every stage needs the previous one. Example: N
 
 Stages 1–9 are done. This map lists what WSL 2 and Canonical Multipass have and bsdhop does not (compared on 2026-12-29). The priority says how often a function is useful and whether it protects data. The cost is an estimate from reading the code: S is a change in one or two places, M touches several files, L is a large stage of its own.
 
-Security, before the remaining stages below:
-
-| # | Stage | Based on (OWASP) | Cost | What "done" looks like |
-| --- | --- | --- | --- | --- |
-| 22 | Safer handling of the files of systems, release 0.2.1 | Path Traversal Prevention | M | Operations on the files of a system stay inside that system, and tests check it |
-| 23 | Protection of the `main` branch and of releases, automatic builds and unit tests on GitHub | CICD-SEC-1, SCVS 3.3 | S | `main` cannot be overwritten, a published release cannot be changed, and each push is built and tested |
-| 24 | A threat model | TCASVS V1.1.1 | S | A document says what bsdhop protects, from whom, and what it does not protect |
-| 25 | A read-only option for `--share`, limits for resources and logs | Docker Top 10 D07 | M | A system cannot change a directory shared as read-only, or use all the memory or disk of the machine |
-| 26 | Tests of the protocol with random data, a list of components and automatic checks of them | TCASVS V4.6.6, V2.1.5 | M | Random data does not crash either side. The list also covers the FreeBSD image and the virtiofs patches |
-| 27 | A way to update FreeBSD in the machine | Docker Top 10 D02 | L | An installed machine gets a newer FreeBSD and keeps its systems |
-
-The rows are in the recommended order. They were added on 2026-12-29, after a review based on OWASP documents. The costs are estimates. Stage 23 comes early because `install.sh` is downloaded directly from `main`. Stage 27 is last because the virtiofs modules work only with the kernel they were built for.
-
 Priority 1, daily work and data:
 
 | # | Stage | Found in | Cost | Why |
@@ -210,6 +197,19 @@ Priority 3, on request:
 | An application with windows | Multipass | L |
 
 Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, and running on Windows or Linux.
+
+### Security improvements
+
+A list of things to improve between the stages above. It does not set the order of the stages, and any row can be done at any time. The list grows: after each implementation session, the new code is reviewed, and new rows are added.
+
+| # | Improvement | Based on (OWASP) | Cost | What "done" looks like | Added |
+| --- | --- | --- | --- | --- | --- |
+| S1 | Safer handling of the files of systems | Path Traversal Prevention | M | Operations on the files of a system stay inside that system, and tests check it | 2026-12-29 |
+| S2 | Protection of the `main` branch and of releases, automatic builds and unit tests on GitHub | CICD-SEC-1, SCVS 3.3 | S | `main` cannot be overwritten, a published release cannot be changed, and each push is built and tested | 2026-12-29 |
+| S3 | A threat model | TCASVS V1.1.1 | S | A document says what bsdhop protects, from whom, and what it does not protect | 2026-12-29 |
+| S4 | A read-only option for `--share`, limits for resources and logs | Docker Top 10 D07 | M | A system cannot change a directory shared as read-only, or use all the memory or disk of the machine | 2026-12-29 |
+| S5 | Tests of the protocol with random data, a list of components and automatic checks of them | TCASVS V4.6.6, V2.1.5 | M | Random data does not crash either side. The list also covers the FreeBSD image and the virtiofs patches | 2026-12-29 |
+| S6 | A way to update FreeBSD in the machine. Hard, because the virtiofs modules work only with the kernel they were built for | Docker Top 10 D02 | L | An installed machine gets a newer FreeBSD and keeps its systems | 2026-12-29 |
 
 ### GPU
 
