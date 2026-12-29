@@ -8,5 +8,7 @@ swift build -c release --package-path "$root"
 built=$(swift build -c release --package-path "$root" --show-bin-path)/bsdhop
 mkdir -p "$root/bin"
 cp "$built" "$root/bin/.bsdhop.new"
+# Information for debuggers contains paths from this Mac.
+strip -S "$root/bin/.bsdhop.new"
 codesign -s - -f --entitlements "$root/bsdhop.entitlements" "$root/bin/.bsdhop.new"
 mv "$root/bin/.bsdhop.new" "$root/bin/bsdhop"

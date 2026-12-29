@@ -49,3 +49,7 @@ COPYFILE_DISABLE=1 tar -C "$source" --no-xattrs --exclude=sys/contrib/device-tre
 
 echo "building the modules"
 "$bsdhop" --system sh -s <"$root/guest/virtiofs/build.sh"
+
+# A copy for scripts/package.sh and scripts/sync-image.sh.
+mkdir -p "$root/modules"
+"$bsdhop" --system tar -C /usr/local/lib/bsdhop -cf - . </dev/null | tar -C "$root/modules" -xf -

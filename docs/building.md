@@ -1,0 +1,110 @@
+# Building from the source code
+
+Most people do not need this: [README.md](../README.md) describes the installation with one command. Run the commands below in the directory of this repository.
+
+You need:
+
+- Xcode Command Line Tools with Swift 6.2 or later
+- Rust 1.85 or later with the target `aarch64-unknown-freebsd` (`rustup target add aarch64-unknown-freebsd`)
+- About 8 GB of free disk space
+
+## 1. Download FreeBSD
+
+The disk image is an unmodified copy of a [FreeBSD](https://www.freebsd.org) snapshot from 2026-12-28. It is in the [releases](https://github.com/s3ba-b/bsdhop/releases/tag/freebsd-image-20261228) of this repository, together with its source code and licenses. Download the image, about 600 MB, and the file with its checksum:
+
+```sh
+mkdir -p images
+cd images
+url=https://github.com/s3ba-b/bsdhop/releases/download/freebsd-image-20261228
+curl -fLO "$url/FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz"
+curl -fLO "$url/CHECKSUM.SHA256-20261228-9c8d81a3524f-293284"
+shasum -a 256 --ignore-missing -c CHECKSUM.SHA256-20261228-9c8d81a3524f-293284
+```
+
+The last command has to print `OK`. Then unpack the image to `images/freebsd.raw`, which takes about 6 GB:
+
+```sh
+gunzip -c FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz >freebsd.raw
+cd ..
+```
+
+This is a snapshot of the development version. bsdhop was tested only with this snapshot, and sharing a directory works only with it. The copy is here because the FreeBSD server keeps only the last two snapshots.
+
+## 2. Build bsdhop and prepare the image
+
+```sh
+scripts/build.sh
+scripts/sync-image.sh images/freebsd.raw
+```
+
+`sync-image.sh` copies files to the image and adds a setting without which FreeBSD stops during boot. The machine must be shut down each time you run it.
+
+## 3. Build the agent
+
+The agent is a small Rust program that runs in FreeBSD and talks to macOS over a second serial port. To build it, you need libraries from FreeBSD. Start the machine with its console:
+
+```sh
+bin/bsdhop start --console images/freebsd.raw
+```
+
+Log in as `root`; the image has no password. Export the libraries and shut FreeBSD down:
+
+```sh
+sh /boot/efi/bsdhop/export-sysroot.sh
+shutdown -p now
+```
+
+Back on macOS, fetch the libraries, build the agent and copy it to the image:
+
+```sh
+scripts/sync-image.sh images/freebsd.raw
+scripts/build-agent.sh
+scripts/sync-image.sh images/freebsd.raw
+```
+
+## 4. Install the agent
+
+Start the machine with its console again, and log in as `root`:
+
+```sh
+bin/bsdhop start --console images/freebsd.raw
+```
+
+In FreeBSD:
+
+```sh
+sh /boot/efi/bsdhop/install.sh
+shutdown -p now
+```
+
+To check the result, run `bin/bsdhop --ping images/freebsd.raw` on macOS. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down.
+
+## 5. Create a system
+
+Download an archive with FreeBSD 15.2, about 150 MB, start the machine and create a system named `test`:
+
+```sh
+curl -fL -o images/base.txz https://download.freebsd.org/releases/arm64/aarch64/15.2-RELEASE/base.txz
+bin/bsdhop start images/freebsd.raw
+bin/bsdhop import test images/base.txz
+```
+
+## After changing the agent
+
+Shut the machine down, run `scripts/build-agent.sh` and `scripts/sync-image.sh images/freebsd.raw`, start the machine again and run `bin/bsdhop --system sh /boot/efi/bsdhop/install.sh`. If the protocol version has changed, repeat step 4 instead.
+
+## 6. Build the driver for shared directories
+
+`build-virtiofs.sh` downloads the kernel source of FreeBSD, adds the driver that is still under review and our fix, and compiles the modules in FreeBSD. Do this once, with the machine running:
+
+```sh
+scripts/build-virtiofs.sh
+bin/bsdhop stop
+```
+
+## Making a release
+
+1. Set the same version in `Sources/bsdhop/main.swift` and `CHANGELOG.md`.
+2. Run `scripts/package.sh`. It needs the results of steps 3 and 6, and writes the archive and its checksum to `dist/`.
+3. Run `scripts/test-install.sh <FreeBSD-16.0...raw.xz> <base.txz>`. It installs everything from local files in a temporary directory.
+4. Create a release on GitHub with both files from `dist/`. `install.sh` takes them from the latest release, so publish the release before the changes in `install.sh` reach the branch `main`.

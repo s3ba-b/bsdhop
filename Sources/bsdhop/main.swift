@@ -30,8 +30,12 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
     }
 }
 
+let version = "0.2.0"
+
 let usage = """
-    usage: bsdhop
+    usage: bsdhop setup [--directory <directory>]
+               download and prepare FreeBSD, or update the files in it
+           bsdhop
                open a shell in the default system
            bsdhop [--] <command> [argument ...]
                run a command in the default system
@@ -78,6 +82,7 @@ let usage = """
                open a shell or run a command in the machine itself, for repairs
            bsdhop --ping <disk-image.raw>
                check that the agent answers
+           bsdhop --version
     """
 
 func failWithUsage() -> Never {
@@ -92,6 +97,7 @@ var resources = Resources()
 var pingOnly = false
 var inBackground = false
 var withConsole = false
+var installsAgent = false
 var imagePath: String?
 switch arguments.first {
 case nil:
@@ -99,11 +105,23 @@ case nil:
 case "-h", "--help":
     print(usage)
     exit(0)
+case "--version" where arguments.count == 1:
+    print("bsdhop \(version)")
+    exit(0)
+case "setup" where arguments.count == 1:
+    Setup.run(directory: nil)
+case "setup" where arguments.count == 3 && arguments[1] == "--directory":
+    Setup.run(directory: arguments[2])
 case "start":
     let isPlain = arguments.count == 1
     while arguments.count > 1, arguments[1].hasPrefix("--") {
         if arguments[1] == "--console" || arguments[1] == Background.option {
             if arguments[1] == "--console" { withConsole = true } else { inBackground = true }
+            arguments.remove(at: 1)
+            continue
+        }
+        if inBackground, arguments[1] == Background.installOption {
+            installsAgent = true
             arguments.remove(at: 1)
             continue
         }
@@ -202,7 +220,7 @@ case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "import", "export", "clone", "grow", "list", "set-default", "stop", "status", "remove":
+case "setup", "import", "export", "clone", "grow", "list", "set-default", "stop", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()
@@ -234,9 +252,10 @@ var exitCode: Int32 = 0
 
 let keyboard = Pipe()
 // FileHandle.nullDevice has no file descriptor, and the framework rejects it.
+let installer = installsAgent ? ConsoleInstaller(keyboard: keyboard.fileHandleForWriting) : nil
 let consoleOutput = pingOnly
     ? FileHandle(forWritingAtPath: "/dev/null")!
-    : FileHandle.standardOutput
+    : installer?.output.fileHandleForWriting ?? FileHandle.standardOutput
 let agent = AgentClient()
 let machine: VZVirtualMachine
 do {
@@ -333,6 +352,18 @@ func start() async {
         input.resume()
     } else {
         log("starting FreeBSD")
+    }
+    if let installer {
+        let starts = agent.starts
+        if let problem = await installer.run() {
+            log(problem)
+            exitCode = 1
+            return shutDownMachine()
+        }
+        // The old agent may still answer; its successor announces itself.
+        for _ in 0..<300 where agent.starts == starts {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
     let isReady = await agent.waitUntilReady(timeout: .seconds(60))
     if !isReady {

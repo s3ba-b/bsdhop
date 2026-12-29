@@ -16,98 +16,27 @@ The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/pla
 
 - A Mac with Apple Silicon
 - macOS 13 or later (tested only on macOS 27)
-- Xcode Command Line Tools with Swift 6.2 or later
-- Rust 1.85 or later with the target `aarch64-unknown-freebsd` (`rustup target add aarch64-unknown-freebsd`)
-- About 8 GB of free disk space
+- About 6 GB of free disk space
 
 ## Installing
 
-You do this once. Run the commands in the directory of this repository.
-
-### 1. Download FreeBSD
-
-The disk image is an unmodified copy of a [FreeBSD](https://www.freebsd.org) snapshot from 2026-12-28. It is in the [releases](https://github.com/s3ba-b/bsdhop/releases/tag/freebsd-image-20261228) of this repository, together with its source code and licenses. Download the image, about 600 MB, and the file with its checksum:
-
 ```sh
-mkdir -p images
-cd images
-url=https://github.com/s3ba-b/bsdhop/releases/download/freebsd-image-20261228
-curl -fLO "$url/FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz"
-curl -fLO "$url/CHECKSUM.SHA256-20261228-9c8d81a3524f-293284"
-shasum -a 256 --ignore-missing -c CHECKSUM.SHA256-20261228-9c8d81a3524f-293284
+curl -fsSL https://raw.githubusercontent.com/s3ba-b/bsdhop/main/install.sh | sh
 ```
 
-The last command has to print `OK`. Then unpack the image to `images/freebsd.raw`, which takes about 6 GB:
+This installs bsdhop in `~/.local`, downloads FreeBSD (about 750 MB), and creates the first system, named `freebsd`. It does not need administrator rights. You can read [install.sh](install.sh) before you run it.
 
-```sh
-gunzip -c FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz >freebsd.raw
-cd ..
-```
+FreeBSD is in `~/Library/Application Support/bsdhop`. To keep it on another drive, install bsdhop as above, stop the setup with Ctrl-C, and run `bsdhop setup --directory <directory>`. The disk of the machine can grow to 20 GB, but takes only the space that FreeBSD uses.
 
-**Known limitation:** this is a snapshot of the development version. bsdhop was tested only with this snapshot, and sharing a directory works only with it. The copy is here because the FreeBSD server keeps only the last two snapshots.
+If something goes wrong, for example the connection is lost, run `bsdhop setup` again. It goes on from where it stopped.
 
-### 2. Build bsdhop and prepare the image
+**To update,** stop the machine with `bsdhop stop` and run the same command. Your systems stay as they are.
 
-```sh
-scripts/build.sh
-scripts/sync-image.sh images/freebsd.raw
-```
+**To remove everything,** including all your FreeBSD systems, run `bsdhop stop` and delete `~/.local/bin/bsdhop`, `~/.local/lib/bsdhop` and `~/Library/Application Support/bsdhop`.
 
-`sync-image.sh` copies files to the image and adds a setting without which FreeBSD stops during boot. The machine must be shut down each time you run it.
+**Known limitation:** the disk image is an unmodified copy of a [FreeBSD](https://www.freebsd.org) development snapshot from 2026-12-28. It is in the [releases](https://github.com/s3ba-b/bsdhop/releases/tag/freebsd-image-20261228) of this repository, together with its source code and licenses. bsdhop was tested only with this snapshot.
 
-### 3. Build the agent
-
-The agent is a small Rust program that runs in FreeBSD and talks to macOS over a second serial port. To build it, you need libraries from FreeBSD. Start the machine with its console:
-
-```sh
-bin/bsdhop start --console images/freebsd.raw
-```
-
-Log in as `root`; the image has no password. Export the libraries and shut FreeBSD down:
-
-```sh
-sh /boot/efi/bsdhop/export-sysroot.sh
-shutdown -p now
-```
-
-Back on macOS, fetch the libraries, build the agent and copy it to the image:
-
-```sh
-scripts/sync-image.sh images/freebsd.raw
-scripts/build-agent.sh
-scripts/sync-image.sh images/freebsd.raw
-```
-
-### 4. Install the agent
-
-Start the machine with its console again, and log in as `root`:
-
-```sh
-bin/bsdhop start --console images/freebsd.raw
-```
-
-In FreeBSD:
-
-```sh
-sh /boot/efi/bsdhop/install.sh
-shutdown -p now
-```
-
-To check the result, run `bin/bsdhop --ping images/freebsd.raw` on macOS. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down.
-
-### 5. Create a system
-
-Download an archive with FreeBSD 15.2, about 150 MB, start the machine and create a system named `test`:
-
-```sh
-curl -fL -o images/base.txz https://download.freebsd.org/releases/arm64/aarch64/15.2-RELEASE/base.txz
-bin/bsdhop start images/freebsd.raw
-bin/bsdhop import test images/base.txz
-```
-
-### After changing the agent
-
-Shut the machine down, run `scripts/build-agent.sh` and `scripts/sync-image.sh images/freebsd.raw`, start the machine again and run `bin/bsdhop --system sh /boot/efi/bsdhop/install.sh`. If the protocol version has changed, repeat step 4 instead.
+To build bsdhop from the source code, see [docs/building.md](docs/building.md). The examples below use `bin/bsdhop`, the program built that way. If you installed bsdhop with the command above, write `bsdhop`, and leave out `images/freebsd.raw`.
 
 ## Running
 
@@ -161,14 +90,9 @@ To test both, run `scripts/test-machine.sh images/freebsd.raw` while no machine 
 
 ## Sharing a directory
 
-FreeBSD has no virtiofs driver yet. `build-virtiofs.sh` builds it from code that is still under review, plus a fix from this repository. Do this once, with the agent installed and the machine running:
+FreeBSD has no virtiofs driver yet. bsdhop installs one made from code that is still under review, plus a fix from this repository. If you build bsdhop yourself, see [docs/building.md](docs/building.md).
 
-```sh
-scripts/build-virtiofs.sh
-bin/bsdhop stop
-```
-
-Then start the machine with a directory. It appears in FreeBSD as `/mnt/mac`:
+Start the machine with a directory. It appears in FreeBSD as `/mnt/mac`:
 
 ```sh
 bin/bsdhop start --share ~/bsd-files images/freebsd.raw

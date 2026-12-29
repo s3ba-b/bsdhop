@@ -10,6 +10,12 @@ install -m 755 "$source/bsdhop_share.rc" /usr/local/etc/rc.d/bsdhop_share
 install -m 755 "$source/bsdhop_systems.rc" /usr/local/etc/rc.d/bsdhop_systems
 mkdir -p /usr/local/libexec
 install -m 755 "$source/bsdhop-system.sh" /usr/local/libexec/bsdhop-system
+# The modules work only with the kernel they were built for.
+if [ -f "$source/modules/kernel" ] && [ "$(cat "$source/modules/kernel")" = "$(uname -v)" ]; then
+    mkdir -p /usr/local/lib/bsdhop
+    install -m 555 "$source"/modules/*.ko /usr/local/lib/bsdhop/
+    install -m 644 "$source/modules/kernel" /usr/local/lib/bsdhop/kernel
+fi
 sysrc bsdhop_agent_enable=YES bsdhop_share_enable=YES bsdhop_systems_enable=YES
 sync
 # This script may be running through the agent itself. A detached restart lets

@@ -16,6 +16,8 @@ final class AgentClient {
     let machineOutput: FileHandle
 
     private(set) var isReady = false
+    /// How many times the agent has started.
+    private(set) var starts = 0
     private var hasReportedVersion = false
     private var streams: [UInt32: any AgentStream] = [:]
     private var lastID: UInt32 = 0
@@ -105,11 +107,12 @@ final class AgentClient {
             guard frame.payload.first == Frame.version else {
                 // The agent answers every ping, but one message is enough.
                 if !hasReportedVersion {
-                    log("the agent uses another protocol version; install it again")
+                    log("the agent uses another protocol version; run: bsdhop setup")
                 }
                 hasReportedVersion = true
                 return
             }
+            if frame.kind == .hello { starts += 1 }
             if frame.kind == .hello, isReady {
                 inFlight = 0
                 queue.removeAll()

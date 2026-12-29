@@ -2,10 +2,13 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.2.0
+
+Not released yet.
 
 ### Added
 
+- Installation with one command, `install.sh`, and `bsdhop setup`, which prepares FreeBSD or updates the files in it.
 - A choice of processors and memory: `start --cpus` and `start --memory`.
 - Copies of a system: `export` saves it in a file, which `import` accepts, and `clone` copies it.
 - A larger disk: `grow`.

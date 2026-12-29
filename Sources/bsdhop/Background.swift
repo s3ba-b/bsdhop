@@ -4,6 +4,8 @@ import Foundation
 enum Background {
     /// The option that marks the background process. Only bsdhop itself uses it.
     static let option = "--background"
+    /// Also installs the agent through the console.
+    static let installOption = "--install-agent"
     /// Everything FreeBSD prints on its console, and the messages of bsdhop.
     static let logFile = CommandSocket.directory.appendingPathComponent("machine.log").path
 
@@ -14,14 +16,17 @@ enum Background {
 
     /// Starts the background process, and returns when FreeBSD accepts commands
     /// or the start has failed. `onMessage` gets everything the process reports.
-    static func launch(_ settings: Settings, onMessage: (String) -> Void) -> Bool {
+    static func launch(
+        _ settings: Settings, installing: Bool = false, onMessage: (String) -> Void
+    ) -> Bool {
         var report: [Int32] = [0, 0]
         let log: Int32
         do {
             try CommandSocket.createDirectory()
             log = open(logFile, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o600)
             guard log >= 0, pipe(&report) == 0 else { throw CommandSocket.currentError() }
-            try spawn(["start", option] + settings.arguments, log: log, report: report[1])
+            try spawn(
+                ["start", option] + (installing ? [installOption] : []) + settings.arguments, log: log, report: report[1])
         } catch {
             onMessage("bsdhop: cannot start the background process: \(error.localizedDescription)\n")
             return false

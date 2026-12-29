@@ -164,7 +164,7 @@ Priority 1, daily work and data:
 | 10 | Choosing the number of processors and the memory | both | S | DONE. They were fixed at 2 processors and 2 GB |
 | 11 | Exporting and cloning a system | both | S | DONE. There was no command that makes a copy |
 | 12 | A larger disk | both | M | DONE. A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
-| 16 | Installation with one command | both | L | Now it takes 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
+| 16 | Installation with one command | both | L | DONE. It took 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
 | 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | The protocol already allows it |
 | 14 | Commands run in the current macOS directory, if it is shared | WSL 2 | M | A command does not know the current directory |
 | 15 | An ordinary user instead of root | both | M | Protects a system from accidental damage |
@@ -459,6 +459,26 @@ All steps were done on 2026-12-29.
 The change from 6 GB to 20 GB took 24 s, including the start of the machine. The disk cannot be made smaller, because UFS does not support that.
 
 After the change, fsck reports `SUMMARY BLK COUNT(S) WRONG IN SUPERBLK`, and nothing else. growfs left two counters of free space slightly wrong: 1 fragment (4 kB) and 3 files in the test. They are used for the numbers in `df`; files are not affected.
+
+## Stage 16 in steps
+
+All steps were done on 2026-12-29. The command works for other people after the first release with the archive.
+
+1. `scripts/package.sh` builds an archive (0.5 MB) with the program, the agent and the virtiofs modules, so the user needs neither Swift nor Rust. It adds the licenses of the compiled code, and stops if a file contains a path from the Mac on which it was built
+2. `install.sh` downloads the archive, checks it, puts it in `~/.local` and starts `bsdhop setup`
+3. `bsdhop setup` downloads the FreeBSD image and `base.txz`, and compares their SHA-256 checksums with those in the source code. Parts of the image that are empty take no space on the Mac
+4. The agent is installed without the user: bsdhop logs in on the console and types the command. This also works when the protocol version has changed
+5. The disk has 20 GB from the beginning. FreeBSD itself makes its file system fill the disk at the first start
+6. A second run of the same command updates the program and the files in FreeBSD, and leaves the systems as they are. An interrupted setup goes on from where it stopped
+7. Test with `scripts/test-install.sh`: 13 checks with local files instead of downloads
+
+A whole installation from local files took 86 s, so the rest depends on the speed of the connection.
+
+| Way to install | Decision |
+| --- | --- |
+| A script, `install.sh` | Chosen: one command, no account or second repository |
+| Homebrew | Possible later. It needs a repository of its own (a tap), which can use the same archive |
+| An installer package (.pkg) | Rejected: macOS warns about it without a paid Apple developer account |
 
 ## Building and signing
 
