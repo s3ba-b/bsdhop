@@ -6,6 +6,7 @@
 .build/
 
 # FreeBSD disk images and archives (GitHub rejects files over 100 MB)
+images/
 *.raw
 *.raw.xz
 *.txz

@@ -6,7 +6,7 @@ This is a learning project, not a replacement for existing tools.
 
 ## Status
 
-Planning. There is no code yet. The first goal is to boot FreeBSD and see its `login:` prompt in the terminal.
+Stage 1 of 7 is done: the program boots a FreeBSD 16.0-CURRENT image and connects its serial console to the terminal. Running single commands from macOS does not work yet.
 
 The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/plan.md).
 
@@ -17,3 +17,13 @@ The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/pla
 - Xcode Command Line Tools
 
 FreeBSD disk images are not stored in this repository. They are downloaded separately.
+
+## Running
+
+The image needs one change before the first start: a file `/efi/freebsd/loader.env` on its EFI partition with the line `hint.vtgpu.0.disabled=1`. Without it, FreeBSD stops during boot. See stage 1 in the plan.
+
+```sh
+scripts/run.sh images/freebsd.raw
+```
+
+Log in as `root` (the image has no password). `shutdown -p now` shuts the machine down; Ctrl-] stops it immediately, like cutting the power.

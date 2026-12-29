@@ -1,0 +1,51 @@
+import Foundation
+import Virtualization
+
+/// Builds the virtual machine that boots a FreeBSD raw disk image through EFI.
+///
+/// There are no USB devices (keyboard, pointer, storage) on purpose:
+/// see "Conclusions for stage 1" in docs/plan.md.
+func makeConfiguration(
+    image: URL,
+    serialInput: FileHandle,
+    serialOutput: FileHandle
+) throws -> VZVirtualMachineConfiguration {
+    let config = VZVirtualMachineConfiguration()
+    config.platform = VZGenericPlatformConfiguration()
+    config.cpuCount = 2
+    config.memorySize = 2 * 1024 * 1024 * 1024
+
+    // EFI settings are kept in a file next to the disk image.
+    let variables = image.appendingPathExtension("efivars")
+    let bootLoader = VZEFIBootLoader()
+    bootLoader.variableStore = FileManager.default.fileExists(atPath: variables.path)
+        ? VZEFIVariableStore(url: variables)
+        : try VZEFIVariableStore(creatingVariableStoreAt: variables)
+    config.bootLoader = bootLoader
+
+    let disk = try VZDiskImageStorageDeviceAttachment(url: image, readOnly: false)
+    config.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: disk)]
+
+    let network = VZVirtioNetworkDeviceConfiguration()
+    network.attachment = VZNATNetworkDeviceAttachment()
+    config.networkDevices = [network]
+
+    let serial = VZVirtioConsoleDeviceSerialPortConfiguration()
+    serial.attachment = VZFileHandleSerialPortAttachment(
+        fileHandleForReading: serialInput,
+        fileHandleForWriting: serialOutput
+    )
+    config.serialPorts = [serial]
+
+    // The boot loader needs a display, even though nothing shows it.
+    let graphics = VZVirtioGraphicsDeviceConfiguration()
+    graphics.scanouts = [
+        VZVirtioGraphicsScanoutConfiguration(widthInPixels: 1280, heightInPixels: 800)
+    ]
+    config.graphicsDevices = [graphics]
+
+    config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
+
+    try config.validate()
+    return config
+}

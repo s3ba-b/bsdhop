@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); nothing from FreeBSD has been run on this Mac yet; stage 1, step 1 of 6 is done
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stage 1 is done: FreeBSD boots on this Mac and its login: prompt appears in the terminal; stage 2 is next
 
 ## Goal
 
@@ -86,21 +86,33 @@ Sources report different results. They differ in FreeBSD version, macOS version 
 | nextbsd | 16.0-CURRENT, snapshot from 2026-08-04, unmodified, with a graphics device | 26.5.2 | Does not boot: two processors busy at 199% |
 | nextbsd | nextbsd's own kernel, without a graphics device | 26.5.2 | Does not boot: no console or network, cause unknown |
 | ryanparsa/vz, issue 37 | 15.0, unmodified BASIC-CLOUDINIT image, with a display | not stated | Does not boot: stops after the boot loader |
+| Own test, 2026-12-29 | 16.0-CURRENT, snapshot from 2026-12-28, virtio-gpu driver disabled through loader.env | 27.2.1, Mac M1 | Works: console, login, shutdown (details below) |
+| Own test, 2026-12-29 | The same snapshot, driver not disabled | 27.2.1, Mac M1 | Does not boot: no console output, two processors busy at about 200% |
 | Lima, freebsd-15 template | 15.1 | not stated | Comment in the file: "Apparently does not boot with vz" |
 
 The best-documented cause: the virtio-gpu driver in FreeBSD sends commands to Apple's graphics device too early and waits for a response forever. In the three working cases with a documented configuration (FreeBSD-vz, tjfontaine, MacVisor), this driver was removed, fixed or disabled.
 
-Conclusions for stage 1:
+**Own test of this cause (2026-12-29).** Copies of the same image were booted with the same program and the same devices:
+
+| Copy | `/efi/freebsd/loader.env` | Runs | Result |
+| --- | --- | --- | --- |
+| Unmodified | no file | 1 | No console output in 60 s, processor use about 200% (both virtual processors) |
+| Control | `bsdbox_control=1` (a setting with no meaning) | 1 | No console output in 40 s, processor use about 198% |
+| Driver disabled | `hint.vtgpu.0.disabled=1` | 2 | login: after about 20 s, processor use then close to 0% |
+
+The only relevant difference is the setting that disables the virtio-gpu driver, so on this Mac that driver is what stops the boot. The test does not show where in the driver the kernel stops; the explanation above (waiting for a response) still comes from the sources.
+
+Conclusions for stage 1 (written before the test):
 
 - Keep the graphics device in the machine, but disable its driver in FreeBSD. The device gives the boot loader a display. FreeBSD-vz and MacVisor do this. The only documented boot without a graphics device (nextbsd) failed.
 - The setting `hint.vtgpu.0.disabled=1` disables the driver. A test by tjfontaine confirmed this.
-- This setting can be supplied without modifying the system: loader.efi reads the file `/efi/freebsd/loader.env` from the EFI partition. The FreeBSD source code confirms this. The combination of the two has not been tested on a Mac.
+- This setting can be supplied without modifying the system: loader.efi reads the file `/efi/freebsd/loader.env` from the EFI partition. The FreeBSD source code confirms this. The combination of the two works on this Mac (own test above).
 - Do not add a keyboard, mouse or USB disk. According to three sources, the USB controller ends in a machine crash.
 - Attach the disk as virtio (VZVirtioBlockDeviceConfiguration).
 - To begin with, use one serial port and no SPICE console.
 - Do not enable boot_verbose (detailed boot logs): according to FreeBSD-vz, the boot then hangs.
 - Do not use the disc1.iso installation disc: two sources report that its EFI partition cannot be read. The virtual machine image (.raw) works with Apple's EFI.
-- I did not find a test of exactly this combination: an unmodified December snapshot with the driver disabled through loader.env. The outcome of stage 1 is therefore uncertain.
+- I did not find a test of exactly this combination: an unmodified December snapshot with the driver disabled through loader.env. The own test above has since shown that it works.
 
 ## Stages
 
@@ -132,19 +144,19 @@ The order is recommended, but not every stage needs the previous one. Example: N
 ## Stage 1 in steps
 
 1. DONE. Environment: macOS 27.2.1, arm64 (Apple M1), Swift 6.4.2, Command Line Tools installed
-2. Download the FreeBSD arm64 image: the file with arm64-aarch64-ufs in its name and the ending raw.xz (about 625 MB), and the CHECKSUM.SHA256 file; compare the checksum
-3. Extract the image to a .raw file and add the file `/efi/freebsd/loader.env` to its EFI partition, with one line: `hint.vtgpu.0.disabled=1`
-4. Create the Swift project
-5. Code: VM configuration and start: VZGenericPlatformConfiguration, VZEFIBootLoader with a VZEFIVariableStore file (EFI settings), virtio disk, NAT network, one serial port, graphics device (VZVirtioGraphicsDeviceConfiguration), no USB
-6. Sign the program and run it
+2. DONE. Download the FreeBSD arm64 image `FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz` (624,959,816 bytes) and the file `CHECKSUM.SHA256-20261228-9c8d81a3524f-293284`; compare the checksum. SHA-256: `13e0f04ea80b724eefff8058bd0486a00855ec639e14567527f748e2f953ad92`, matches
+3. DONE. Extract the image to a .raw file and add the file `/efi/freebsd/loader.env` to its EFI partition, with one line: `hint.vtgpu.0.disabled=1`
+4. DONE. Create the Swift project
+5. DONE. Code: VM configuration and start: VZGenericPlatformConfiguration, VZEFIBootLoader with a VZEFIVariableStore file (EFI settings), virtio disk, NAT network, one serial port, graphics device (VZVirtioGraphicsDeviceConfiguration), no USB
+6. DONE. Sign the program and run it: `scripts/run.sh images/freebsd.raw`
 
-Step 1 was checked on 2026-12-29 with the commands `xcode-select -p`, `sw_vers`, `uname -m` and `swift --version`. It is the same as in the Linux plan. Step 2 is next.
+Step 1 was checked on 2026-12-29 with the commands `xcode-select -p`, `sw_vers`, `uname -m` and `swift --version`. It is the same as in the Linux plan. Steps 2–6 were done on the same day.
 
 **Disk space:** estimated need: .xz file 0.6 GB + extracted image up to 6.4 GB (5120 MiB file system + 1024 MiB swap, values from release/Makefile.vm), about 7 GB in total. The image files are not stored in the git repository.
 
 ## Building and signing
 
-No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each run is therefore three commands (to be wrapped in one script):
+No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each run is therefore three commands (wrapped in `scripts/run.sh`):
 
 1. swift build
 2. `codesign -s - -f --entitlements file.entitlements program`
@@ -169,15 +181,19 @@ Checked in sources for FreeBSD:
 - The virtio disk, network and bus drivers are in the arm64 GENERIC kernel; virtio_console is a module.
 - Both console fixes from 2026-12-15 are in the code history of the 2026-12-21 snapshot, and therefore also in the newer one.
 
+Tested on this Mac:
+
+- The 16.0-CURRENT snapshot boots when the virtio-gpu driver is disabled through loader.env.
+- macOS opens the image's EFI partition for writing: `hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount`, then `diskutil mount`.
+- First login: account root, no password. The image must not be exposed to a network in this state.
+- `shutdown -p now` in FreeBSD ends the program normally.
+- The kernel prints "lock order reversal" messages on the console. They come from the diagnostic checks (WITNESS) of the development version and did not stop the boot.
+
 ## To be verified
 
-- Whether the 16.0-CURRENT snapshot boots on this Mac: not tested. This is the first risk of the whole variant.
-- Whether macOS will open the image's EFI partition for writing, to add loader.env: not tested.
-- How to log in to the image for the first time: the 15.2 release page gives no account or password for the virtual machine images. Possible solution: the BASIC-CLOUDINIT image and a cidata disk on which the account and password are set (described in the nuageinit manual, not tested).
 - Whether port forwarding over TCP to the machine's address works: not tested.
 - Which stage 4 method works reliably on macOS 27: not tested.
 - How much space the jail from stage 7 will take. The base.txz file for 15.2 alone is 156 MB before extraction.
-- Duration of stage 1: unknown.
 
 ## Licenses
 
