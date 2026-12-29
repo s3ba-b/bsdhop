@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); all 9 stages are done: FreeBSD boots on this Mac, `bsdhop ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, `bsdhop import` creates separate FreeBSD systems in it, `bsdhop -d <name>` opens a shell in them, and `bsdhop` alone starts the machine if needed and opens a shell in the default system
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); all 9 stages are done: FreeBSD boots on this Mac, `bsdhop ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, `bsdhop import` creates separate FreeBSD systems in it, `bsdhop -d <name>` opens a shell in them, and `bsdhop` alone starts the machine if needed and opens a shell in the default system. What may come next is in "Next stages"
 
 ## Goal
 
@@ -152,6 +152,65 @@ The order is recommended, but not every stage needs the previous one. Example: N
 **Stage 8:** the agent passes only plain data, so a shell shows no prompt and vi does not work. The shell needs a pseudo-terminal: a terminal made by software, which programs use like a real one. Stage 8 comes before stage 9, because without a session it is hard to work in a jail at all.
 
 **Stage 9:** `bsdhop ls /` now runs in the machine. After this stage it runs in the default system, and the machine is reached only with `--system`, for repairs and for things a jail cannot do: loading kernel modules, managing disks and changing how FreeBSD boots.
+
+## Next stages
+
+Stages 1–9 are done. This map lists what WSL 2 and Canonical Multipass have and bsdhop does not (compared on 2026-12-29). The priority says how often a function is useful and whether it protects data. The cost is an estimate from reading the code: S is a change in one or two places, M touches several files, L is a large stage of its own.
+
+Priority 1, daily work and data:
+
+| # | Stage | Found in | Cost | Why |
+| --- | --- | --- | --- | --- |
+| 10 | Choosing the number of processors and the memory | both | S | They are fixed at 2 processors and 2 GB |
+| 11 | Exporting and cloning a system | both | S | There is no command that makes a copy |
+| 12 | A larger disk | both | M | A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
+| 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | The protocol already allows it |
+| 14 | Commands run in the current macOS directory, if it is shared | WSL 2 | M | A command does not know the current directory |
+| 15 | An ordinary user instead of root | both | M | Protects a system from accidental damage |
+
+Priority 2, convenience:
+
+| # | Stage | Found in | Cost |
+| --- | --- | --- | --- |
+| 16 | Installation with one command | both | L |
+| 17 | Changing ports without a restart, then finding them automatically | WSL 2 | M |
+| 18 | Several shared directories | both | M |
+| 19 | A setup script for `import` | Multipass | S |
+| 20 | A snapshot of the whole machine | Multipass | M |
+| 21 | Copying files without `--share` | Multipass | S |
+
+Priority 3, on request:
+
+| Function | Found in | Cost |
+| --- | --- | --- |
+| GPU, steps G1–G3 below | WSL 2 | L |
+| Stopping an unused machine, as an option that is off by default | WSL 2 | not estimated |
+| Starting macOS programs from FreeBSD. Needs security rules too | WSL 2 | L |
+| A separate IP address for each system | Multipass | L |
+| Access from the local network | both | M |
+| Windows of FreeBSD programs on the Mac. Can build on G2 | WSL 2 | L |
+| Suspending the machine | Multipass | unknown, FreeBSD has to be checked |
+| Attaching more disks | WSL 2 | M |
+| Aliases for commands | Multipass | S |
+| An application with windows | Multipass | L |
+
+Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, and running on Windows or Linux.
+
+### GPU
+
+Since macOS 27, a program can implement its own virtio device (`VZCustomVirtioDevice`). Direction chosen on 2026-12-29: a virtio graphics card, first with OpenGL, then a trial with Vulkan. The driver runs in the machine, and a system gets the standard device `/dev/dri`, so programs from `pkg` should work unchanged (an inference, not tested).
+
+| # | Step | What "done" looks like | Cost |
+| --- | --- | --- | --- |
+| G1 | Test: an empty custom virtio device | `pciconf -l` in FreeBSD shows it | S |
+| G2 | OpenGL: a graphics device in bsdhop, the driver in the machine, `/dev/dri` in a chosen system | An OpenGL test program in the system names `virgl` as the renderer, not a software one | L |
+| G3 | A trial with Vulkan | `vulkaninfo` in the system shows the Mac's GPU, and a small computation gives the right result | L, may not succeed |
+
+- Each step needs the previous one. If G3 fails, OpenGL from G2 stays.
+- Only the GPU needs macOS 27. The rest should keep working from macOS 13.
+- Access to the GPU weakens the isolation of a system, so it is turned on for each system separately.
+- The FreeBSD driver (drm-kmod pull request 517) is still open. Its author tested OpenGL on 16.0-CURRENT arm64 in UTM, not in Virtualization.framework. The description does not mention tests of Vulkan. A fork, VaultBSD/drm-kmod, lists Vulkan support (Venus); this was not checked.
+- Rejected: passing Apple's Metal calls, as metal-virtio does for Linux, because its libraries would have to be ported to FreeBSD. A server on macOS that FreeBSD reaches over the network needs no driver, but gives programs in FreeBSD no GPU.
 
 ## Stage 1 in steps
 
@@ -458,6 +517,15 @@ Apple and Microsoft, read for this variant:
 - https://developer.apple.com/documentation/virtualization/vzvirtiographicsdeviceconfiguration
 - https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.vm.networking
 - https://learn.microsoft.com/en-us/windows/wsl/about (read a fragment: shared kernel of distributions)
+
+Comparison with WSL 2 and Multipass, and the GPU (read on 2026-12-29):
+
+- https://learn.microsoft.com/en-us/windows/wsl/basic-commands, https://learn.microsoft.com/en-us/windows/wsl/wsl-config, https://learn.microsoft.com/en-us/windows/wsl/networking and https://learn.microsoft.com/en-us/windows/wsl/filesystems (read in full)
+- https://canonical.com/multipass/docs (read only as a summary made by an AI agent)
+- `VZCustomVirtioDeviceConfiguration.h` in the macOS SDK (read in full)
+- https://github.com/freebsd/drm-kmod/pull/517 (read the description and the comments; the code was not read)
+- https://github.com/riftvm/riftvm (MIT) and https://github.com/defilantech/metal-virtio (Apache-2.0): custom graphics devices for Linux (read the README of the first and most of the README of the second)
+- https://github.com/VaultBSD/drm-kmod/releases/tag/v0.1.0 (read the list of changes)
 
 Carried over from the Linux plan, not read again:
 
