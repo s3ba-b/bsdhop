@@ -164,15 +164,17 @@ Priority 1, daily work and data:
 | 10 | Choosing the number of processors and the memory | both | S | They are fixed at 2 processors and 2 GB |
 | 11 | Exporting and cloning a system | both | S | There is no command that makes a copy |
 | 12 | A larger disk | both | M | A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
+| 16 | Installation with one command | both | L | Now it takes 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
 | 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | The protocol already allows it |
 | 14 | Commands run in the current macOS directory, if it is shared | WSL 2 | M | A command does not know the current directory |
 | 15 | An ordinary user instead of root | both | M | Protects a system from accidental damage |
+
+The rows are in the recommended order. Stage 16 was moved here from priority 2 on 2026-12-29, after a comparison with similar projects, and kept its number.
 
 Priority 2, convenience:
 
 | # | Stage | Found in | Cost |
 | --- | --- | --- | --- |
-| 16 | Installation with one command | both | L |
 | 17 | Changing ports without a restart, then finding them automatically | WSL 2 | M |
 | 18 | Several shared directories | both | M |
 | 19 | A setup script for `import` | Multipass | S |
@@ -470,13 +472,24 @@ Tested on this Mac:
 
 ## Existing alternatives
 
-Lima (Apache-2.0) has supported FreeBSD experimentally since version 2.1, but through QEMU, not through Virtualization.framework. Directory sharing works from FreeBSD 15.1. There is no automatic port forwarding.
+Compared on 2026-12-29 from documentation only; none of these programs was run. "Not described" means that the documentation that was read does not mention it.
 
-MacVisor (paid, 30-day trial) runs FreeBSD 15.1 through Virtualization.framework on macOS 27. It has no shared folders.
+| Project | License | How it runs FreeBSD | What it has and bsdhop does not | Limits compared with bsdhop |
+| --- | --- | --- | --- | --- |
+| Kestilo | Apache-2.0 | Virtualization.framework, 15.2 with added drivers | Snapshots, cloning, a larger disk, a choice of processors and memory, OCI containers | The user builds the FreeBSD image. Port forwarding is not described |
+| jailrun | BSD-3-Clause | QEMU, many jails in one machine | Installation with Homebrew, a configuration file, snapshots and cloning, an IP address for each jail | Needs QEMU, Python and Ansible |
+| jailmachine | BSD-2-Clause | QEMU, 15.1 | Installation with Homebrew, Docker and Podman clients, suspending an unused machine | Needs QEMU. Jails are managed by hand with bastille |
+| bsdkrun | MIT | libkrun (Hypervisor.framework), 15.1 | Installation with Homebrew, snapshots, an application with windows, other guest systems | Sharing macOS directories works only for Linux guests |
+| Cube | Apache-2.0 | Its own program on Hypervisor.framework, 14.4 by default | A ready application, a FreeBSD desktop, snapshots | Each system is a separate machine |
+| Lima | Apache-2.0 | QEMU, experimental since version 2.1 | Installation without building | No automatic port forwarding. Directory sharing only from FreeBSD 15.1 |
+| MacVisor | paid, 30-day trial | Virtualization.framework, 15.1, needs macOS 27 | A ready application, snapshots, cloning, networks with a firewall | No shared folders |
+| FreeBSD-vz | no license file | Virtualization.framework, a kernel with its own patches | Nothing found | Does almost the same as stage 1 |
 
-FreeBSD-vz (networkextension) is a small Swift program that runs FreeBSD in Virtualization.framework with a console in the terminal. It does almost the same as stage 1, so it is good code to read. The repository contains no license file, so do not copy the code. It requires a kernel with its own patches.
-
-apple/container runs Linux containers, so it is not an alternative in this variant.
+- Kestilo is the closest: it has the same goal, and is also written in Swift and Rust.
+- No project was found that combines many systems in one machine, a default system and an automatic start on Virtualization.framework. This is what makes bsdhop different.
+- The main weaknesses of bsdhop are the installation (stage 16) and the dependence on one snapshot of a development version.
+- FreeBSD-vz is good code to read, but it has no license file, so do not copy the code.
+- apple/container runs Linux containers, so it is not an alternative in this variant.
 
 ## Sources
 
@@ -505,6 +518,13 @@ Booting FreeBSD on a Mac:
 - https://github.com/lima-vm/lima (read the template and the page about FreeBSD)
 - https://github.com/BalajeS/WSL-For-FreeBSD (read the repository's main page)
 - NFS on macOS 26: https://discussions.apple.com/thread/256196701 (unavailable: redirects to the Apple Support home page; the information was removed from the plan)
+
+Similar projects (read on 2026-12-29):
+
+- https://codeberg.org/brechanbech/Kestilo (read the README in full; searched the specification for selected words)
+- https://github.com/hyphatech/jailrun and https://github.com/gabrielbelli/jailmachine (read the READMEs in full)
+- https://github.com/tsirysndr/bsdkrun and https://github.com/darcyliu/cube (read parts of the READMEs)
+- https://cube.neuralengine.net/ and https://lima-vm.io/docs/usage/guests/freebsd/ (read the pages)
 
 Apple and Microsoft, read for this variant:
 
