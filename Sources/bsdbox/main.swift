@@ -29,26 +29,49 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
 }
 
 let usage = """
-    usage: bsdbox start <disk-image.raw>    start FreeBSD in this terminal window
-           bsdbox [--] <command> [argument ...]  run a command in the started FreeBSD
-           bsdbox --ping <disk-image.raw>   check that the agent answers
+    usage: bsdbox start [--share <directory>] <disk-image.raw>
+               start FreeBSD in this terminal window
+           bsdbox [--] <command> [argument ...]
+               run a command in the started FreeBSD
+           bsdbox --ping <disk-image.raw>
+               check that the agent answers
     """
 
-let arguments = Array(CommandLine.arguments.dropFirst())
-let mode = arguments.first ?? ""
-let startsMachine = mode == "start" || mode == "--ping"
-if ["-h", "--help"].contains(mode) {
-    print(usage)
-    exit(0)
-}
-if !startsMachine, !arguments.isEmpty, mode == "--" ? arguments.count > 1 : !mode.hasPrefix("-") {
-    CommandClient.run(mode == "--" ? Array(arguments.dropFirst()) : arguments)
-}
-guard startsMachine, arguments.count == 2 else {
+func failWithUsage() -> Never {
     FileHandle.standardError.write(Data((usage + "\n").utf8))
     exit(2)
 }
-let pingOnly = mode == "--ping"
+
+var arguments = Array(CommandLine.arguments.dropFirst())
+guard !arguments.isEmpty else { failWithUsage() }
+var share: URL?
+var pingOnly = false
+switch arguments.first {
+case "-h", "--help":
+    print(usage)
+    exit(0)
+case "start":
+    if arguments.count > 2, arguments[1] == "--share" {
+        share = URL(fileURLWithPath: arguments[2], isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: arguments[2], isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else {
+            log("there is no directory \(arguments[2])")
+            exit(1)
+        }
+        arguments.removeSubrange(1...2)
+    }
+case "--ping":
+    pingOnly = true
+case "--" where arguments.count > 1:
+    CommandClient.run(Array(arguments.dropFirst()))
+case let word? where !word.hasPrefix("-"):
+    CommandClient.run(arguments)
+default:
+    failWithUsage()
+}
+guard arguments.count == 2, !arguments[1].hasPrefix("-") else { failWithUsage() }
 let image = URL(fileURLWithPath: arguments[1])
 
 /// The exit code to use when FreeBSD shuts down.
@@ -64,6 +87,7 @@ let machine: VZVirtualMachine
 do {
     machine = VZVirtualMachine(configuration: try makeConfiguration(
         image: image,
+        share: share,
         console: (keyboard.fileHandleForReading, consoleOutput),
         agent: (agent.machineInput, agent.machineOutput)
     ))

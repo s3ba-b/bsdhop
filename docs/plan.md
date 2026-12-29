@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–3 are done: FreeBSD boots on this Mac, and `bsdbox ls /` in a second terminal window lists its directories; stage 4 is next
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–4 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, and a macOS directory is visible in it under /mnt/mac; stage 5 is next
 
 ## Goal
 
@@ -49,6 +49,7 @@ Write a macOS program that runs FreeBSD in a lightweight virtual machine and let
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
 | Where commands find the machine (until stage 6) | `bsdbox start` runs the machine in its own terminal window; commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
+| File sharing | virtiofs, with a driver built from code under review and our own fix (decided 2026-12-29) | Tested on this Mac and fast. NFS needs administrator rights and changes in macOS, and was not tested |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
 | Language of the FreeBSD agent | Rust (decided 2026-12-29) | The compiler catches many memory errors. The agent is built on macOS for the target aarch64-unknown-freebsd |
 
@@ -200,6 +201,32 @@ Limits of this stage:
 - A command is started directly, not through a shell. For pipes and wildcards: `bsdbox sh -c 'ls /etc | wc -l'`.
 - The machine works only as long as the window with `bsdbox start` is open (until stage 6).
 
+## Stage 4 in steps
+
+All steps were done on 2026-12-29.
+
+1. Check that the driver from reviews D46295 (version 182276), D46296 (182277) and D55047 (182490) fits the kernel of the snapshot. It does, except for the list of all modules, which is not needed
+2. Build the modules in FreeBSD: `scripts/build-virtiofs.sh`. It downloads the kernel source, applies the reviews and our fix, and takes about 1.5 minutes
+3. Add `bsdbox start --share <directory>` and a service (`guest/bsdbox_share.rc`) that mounts the directory at boot and unmounts it at shutdown
+4. Test with `scripts/test-share.sh <directory>`: 20 checks, 5 runs, all passed. They ignore `.DS_Store` files, which Finder adds to the directory on its own
+
+On the test copy, FreeBSD read 200 MB in 1.0 s and copied 200 MB within the shared directory in 1.5 s.
+
+Problems found in the driver:
+
+| Problem | State |
+| --- | --- |
+| Adding to a file (`>>`) failed and left zero bytes at its end. FreeBSD reads the last block through a handle opened only for writing, and Apple's server refuses that | Fixed in `guest/virtiofs/bsdbox.patch`: the driver asks for reading and writing |
+| Shutdown hangs if the directory is still mounted | Worked around: the service unmounts it first |
+| Mounting again after unmounting sometimes fails until the next boot ("Operation already in progress") | Not fixed. The service mounts once per boot |
+| Unloading the vtfs module crashes the kernel | Not fixed. The service never unloads it |
+
+Limits of this stage:
+
+- The modules work only with the kernel they were built for. The service checks this and refuses others. After changing the FreeBSD version, the commit in `scripts/build-virtiofs.sh` has to be changed and the modules built again.
+- FreeBSD commands run as root, but on macOS the files belong to the user who started bsdbox. FreeBSD can change and delete everything in the shared directory that this user can.
+- Turn FreeBSD off with `shutdown`. `halt`, `reboot` and `poweroff` skip the services, so they may hang (an inference, not tested).
+
 ## Building and signing
 
 No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each build is therefore followed by signing (both are in `scripts/build.sh`, which writes `bin/bsdbox`):
@@ -238,7 +265,6 @@ Tested on this Mac:
 ## To be verified
 
 - Whether port forwarding over TCP to the machine's address works: not tested.
-- Which stage 4 method works reliably on macOS 27: not tested.
 - How much space the jail from stage 7 will take. The base.txz file for 15.2 alone is 156 MB before extraction.
 
 ## Licenses

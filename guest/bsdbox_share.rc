@@ -1,0 +1,49 @@
+#!/bin/sh
+
+# PROVIDE: bsdbox_share
+# REQUIRE: FILESYSTEMS
+# KEYWORD: shutdown
+
+# Mounts the directory given to `bsdbox start --share` at /mnt/mac.
+
+. /etc/rc.subr
+
+name=bsdbox_share
+rcvar=bsdbox_share_enable
+start_cmd=bsdbox_share_start
+stop_cmd=bsdbox_share_stop
+load_rc_config $name
+: ${bsdbox_share_enable:=NO}
+
+modules=/usr/local/lib/bsdbox
+directory=/mnt/mac
+
+bsdbox_share_start()
+{
+    # Without --share there is no virtio file system device (1af4:105a).
+    pciconf -l | grep -q 'vendor=0x1af4 device=0x105a' || return 0
+    if [ ! -f $modules/kernel ]; then
+        warn "the virtiofs modules are not installed; see README.md"
+        return 1
+    fi
+    if [ "$(cat $modules/kernel)" != "$(uname -v)" ]; then
+        warn "the virtiofs modules were built for another kernel"
+        return 1
+    fi
+    # The order matters. Never unload them: that crashes the kernel.
+    for module in fusefs vtfs virtiofs; do
+        kldload -n $modules/$module.ko || return 1
+    done
+    mkdir -p $directory
+    mount -t virtiofs mac $directory
+}
+
+bsdbox_share_stop()
+{
+    # FreeBSD hangs at shutdown if the directory is still mounted.
+    if mount -p | grep -q "[[:space:]]$directory[[:space:]]virtiofs"; then
+        umount -f $directory
+    fi
+}
+
+run_rc_command "$1"

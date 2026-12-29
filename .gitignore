@@ -10,6 +10,9 @@ agent/target/
 # Files copied from the FreeBSD image for linking the agent
 sysroot/
 
+# FreeBSD source downloaded by build-virtiofs.sh
+/freebsd-src/
+
 # FreeBSD disk images and archives (GitHub rejects files over 100 MB)
 images/
 *.raw

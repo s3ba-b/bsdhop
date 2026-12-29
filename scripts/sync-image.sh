@@ -20,7 +20,7 @@ diskutil mount "$efi" >/dev/null
 mount=$(diskutil info "$efi" | sed -n 's/^ *Mount Point: *//p')
 
 mkdir -p "$mount/bsdbox"
-cp -X "$root"/guest/* "$mount/bsdbox/"
+cp -X "$root"/guest/*.sh "$root"/guest/*.rc "$mount/bsdbox/"
 if [ -f "$agent" ]; then
     cp -X "$agent" "$mount/bsdbox/"
     echo "copied the agent"

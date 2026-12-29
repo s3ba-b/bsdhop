@@ -7,6 +7,7 @@ import Virtualization
 /// see "Conclusions for stage 1" in docs/plan.md.
 func makeConfiguration(
     image: URL,
+    share: URL?,
     console: (input: FileHandle, output: FileHandle),
     agent: (input: FileHandle, output: FileHandle)
 ) throws -> VZVirtualMachineConfiguration {
@@ -46,6 +47,13 @@ func makeConfiguration(
         VZVirtioGraphicsScanoutConfiguration(widthInPixels: 1280, heightInPixels: 800)
     ]
     config.graphicsDevices = [graphics]
+
+    if let share {
+        let device = VZVirtioFileSystemDeviceConfiguration(tag: "mac")
+        device.share = VZSingleDirectoryShare(
+            directory: VZSharedDirectory(url: share, readOnly: false))
+        config.directorySharingDevices = [device]
+    }
 
     config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 

@@ -6,7 +6,7 @@ This is a learning project, not a replacement for existing tools.
 
 ## Status
 
-Stages 1 to 3 of 7 are done: the program boots a FreeBSD 16.0-CURRENT image, and commands typed in macOS run in it. File sharing, port forwarding and a background process are still missing.
+Stages 1 to 4 of 7 are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, and it can use a directory from macOS. Port forwarding and a background process are still missing.
 
 The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/plan.md).
 
@@ -61,8 +61,27 @@ The agent is a small Rust program that runs in FreeBSD and talks to macOS over a
    scripts/sync-image.sh images/freebsd.raw
    ```
 
-4. In FreeBSD, install it: `sh /boot/efi/bsdbox/install.sh`, then `shutdown -p now`
+4. In FreeBSD, install it: `sh /boot/efi/bsdbox/install.sh`, then `shutdown -p now`. Once an agent is installed, `bin/bsdbox sh /boot/efi/bsdbox/install.sh` does the same from macOS
 
 After changing the agent, repeat only `build-agent.sh`, `sync-image.sh` and step 4.
 
 To test the connection, shut the machine down and run `bin/bsdbox --ping images/freebsd.raw`. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down. To test commands, start the machine and run `scripts/test-commands.sh`.
+
+## Sharing a directory
+
+FreeBSD has no virtiofs driver yet. `build-virtiofs.sh` builds it from code that is still under review, plus a fix from this repository. Do this once, with the agent installed and the machine running:
+
+```sh
+scripts/build-virtiofs.sh
+bin/bsdbox shutdown -p now
+```
+
+Then start the machine with a directory. It appears in FreeBSD as `/mnt/mac`:
+
+```sh
+bin/bsdbox start --share ~/bsd-files images/freebsd.raw
+```
+
+FreeBSD can change and delete everything in this directory, and the driver is experimental. Use a separate directory with copies of files, not your home directory. Turn FreeBSD off with `shutdown -p now`.
+
+To test sharing, run `scripts/test-share.sh ~/bsd-files`.

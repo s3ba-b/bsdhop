@@ -1,0 +1,54 @@
+diff --git a/sys/fs/fuse/fuse_file.c b/sys/fs/fuse/fuse_file.c
+index 2cb8ef8..554d867 100644
+--- a/sys/fs/fuse/fuse_file.c
++++ b/sys/fs/fuse/fuse_file.c
+@@ -154,8 +154,23 @@ fuse_filehandle_open(struct vnode *vp, int a_mode,
+ 
+ 		foi = fdi.indata;
+ 		foi->flags = oflags;
+-
+-		err = fdisp_wait_answ(&fdi);
++		/*
++		 * A cached write may have to read the rest of the block first.
++		 * Apple's virtiofs server refuses reads through a write-only
++		 * handle, so ask for both and fall back if that is not allowed.
++		 */
++		if (fufh_type == FUFH_WRONLY &&
++		    fsess_get_virtiofs(fuse_get_mpdata(mp))) {
++			foi->flags = O_RDWR;
++			err = fdisp_wait_answ(&fdi);
++			if (err == EACCES || err == EPERM) {
++				fdisp_refresh_vp(&fdi, op, vp, td, cred);
++				foi = fdi.indata;
++				foi->flags = oflags;
++				err = fdisp_wait_answ(&fdi);
++			}
++		} else
++			err = fdisp_wait_answ(&fdi);
+ 		if (err == ENOSYS) {
+ 			/* The operation implicitly succeeds */
+ 			foo = &default_foo;
+diff --git a/sys/modules/virtio/fs/Makefile b/sys/modules/virtio/fs/Makefile
+index 039617f..ee2b4f7 100644
+--- a/sys/modules/virtio/fs/Makefile
++++ b/sys/modules/virtio/fs/Makefile
+@@ -25,6 +25,6 @@
+ KMOD=  vtfs
+ SRCS=  virtio_fs.c
+ SRCS+= virtio_bus_if.h virtio_if.h
+-SRCS+= bus_if.h device_if.h
++SRCS+= bus_if.h device_if.h vnode_if.h
+ 
+ .include <bsd.kmod.mk>
+diff --git a/sys/modules/virtiofs/Makefile b/sys/modules/virtiofs/Makefile
+index 2807f03..97f71ef 100644
+--- a/sys/modules/virtiofs/Makefile
++++ b/sys/modules/virtiofs/Makefile
+@@ -1,6 +1,6 @@
+ .PATH: ${SRCTOP}/sys/fs/fuse
+ 
+ KMOD=	virtiofs
+-SRCS=	virtiofs_vfsops.c
++SRCS=	vnode_if.h virtiofs_vfsops.c
+ 
+ .include <bsd.kmod.mk>
