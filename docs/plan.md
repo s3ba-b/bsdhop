@@ -359,7 +359,7 @@ All steps were done on 2026-12-29.
 
 Limits of this stage:
 
-- The machine does not stop by itself when it is not used. Whether it should is not decided yet.
+- The machine does not stop by itself when it is not used; it runs until `bsdbox stop` (decided 2026-12-29). An automatic stop could end a server that works in the background.
 - `bsdbox list` also starts the machine, because the systems are in the disk image.
 
 ## Building and signing
