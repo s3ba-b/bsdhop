@@ -1,0 +1,17 @@
+# Security
+
+## Reporting a problem
+
+Do not open a public issue. Use the button "Report a vulnerability" on the "Security" page of this repository on GitHub. Only the author sees the report.
+
+Give the version or commit, the steps to repeat the problem, and what an attacker could do. This is a project of one person, so there is no promised time for an answer or a fix. Only the newest version gets fixes.
+
+## What to know before you use it
+
+- bsdhop runs a development version of FreeBSD. The account `root` in the disk image has no password.
+- Commands in FreeBSD run as `root`.
+- FreeBSD can change and delete everything in the directory given with `--share`.
+- The systems share a kernel, a network and the shared directory. Do not treat them as a safe place for programs you do not trust.
+- Ports opened with `--forward` are reachable only from this Mac.
+
+Problems in FreeBSD itself should be reported to the [FreeBSD Security Team](https://www.freebsd.org/security/).

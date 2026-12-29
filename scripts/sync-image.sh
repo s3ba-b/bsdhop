@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copy the guest scripts and the built agent to the EFI partition of a FreeBSD
-# image. If FreeBSD left a sysroot there, unpack it into sysroot/.
+# image. If FreeBSD left a sysroot there, unpack it into sysroot/. Also add the
+# setting that a new image needs to boot.
 # The machine that uses the image must be shut down.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,6 +19,15 @@ trap 'hdiutil detach "$disk" >/dev/null 2>&1' EXIT
 efi=$(echo "$parts" | awk '$2 == "EFI" { print $1 }')
 diskutil mount "$efi" >/dev/null
 mount=$(diskutil info "$efi" | sed -n 's/^ *Mount Point: *//p')
+
+# Without this, FreeBSD stops during boot: see "Conclusions for stage 1" in
+# docs/plan.md.
+setting=hint.vtgpu.0.disabled=1
+if ! grep -qsx "$setting" "$mount/efi/freebsd/loader.env"; then
+    mkdir -p "$mount/efi/freebsd"
+    echo "$setting" >>"$mount/efi/freebsd/loader.env"
+    echo "added the boot setting"
+fi
 
 mkdir -p "$mount/bsdhop"
 cp -X "$root"/guest/*.sh "$root"/guest/*.rc "$mount/bsdhop/"

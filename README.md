@@ -15,30 +15,103 @@ The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/pla
 ## Requirements
 
 - A Mac with Apple Silicon
-- macOS 13 or later
-- Xcode Command Line Tools
-- Rust with the target `aarch64-unknown-freebsd` (`rustup target add aarch64-unknown-freebsd`)
+- macOS 13 or later (tested only on macOS 27)
+- Xcode Command Line Tools with Swift 6.2 or later
+- Rust 1.85 or later with the target `aarch64-unknown-freebsd` (`rustup target add aarch64-unknown-freebsd`)
+- About 8 GB of free disk space
 
-FreeBSD disk images are not stored in this repository. They are downloaded separately.
+## Installing
 
-## Running
+You do this once. Run the commands in the directory of this repository.
 
-The image needs one change before the first start: a file `/efi/freebsd/loader.env` on its EFI partition with the line `hint.vtgpu.0.disabled=1`. Without it, FreeBSD stops during boot. See stage 1 in the plan. Commands also need the agent, see below.
+### 1. Download FreeBSD
 
-Build the program:
+FreeBSD is not in this repository. Download the disk image, about 600 MB, and the file with its checksum:
+
+```sh
+mkdir -p images
+cd images
+url=https://download.freebsd.org/snapshots/VM-IMAGES/16.0-CURRENT/aarch64/20261228
+curl -fLO "$url/FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz"
+curl -fLO "$url/CHECKSUM.SHA256-20261228-9c8d81a3524f-293284"
+shasum -a 256 --ignore-missing -c CHECKSUM.SHA256-20261228-9c8d81a3524f-293284
+```
+
+The last command has to print `OK`. Then unpack the image to `images/freebsd.raw`, which takes about 6 GB:
+
+```sh
+gunzip -c FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz >freebsd.raw
+cd ..
+```
+
+**Known limitation:** this is a snapshot of the development version. The FreeBSD server keeps only the last two snapshots, so this one will disappear from it. bsdhop was tested only with this snapshot, and sharing a directory works only with it.
+
+### 2. Build bsdhop and prepare the image
 
 ```sh
 scripts/build.sh
+scripts/sync-image.sh images/freebsd.raw
 ```
 
-Start the machine once with the disk image. This takes about 15 seconds. Then create a system from a `base.txz` archive (see "Separate systems"):
+`sync-image.sh` copies files to the image and adds a setting without which FreeBSD stops during boot. The machine must be shut down each time you run it.
+
+### 3. Build the agent
+
+The agent is a small Rust program that runs in FreeBSD and talks to macOS over a second serial port. To build it, you need libraries from FreeBSD. Start the machine with its console:
 
 ```sh
-bin/bsdhop start images/freebsd.raw
-bin/bsdhop import test base.txz
+bin/bsdhop start --console images/freebsd.raw
 ```
 
-Open a shell in it, or run single commands:
+Log in as `root`; the image has no password. Export the libraries and shut FreeBSD down:
+
+```sh
+sh /boot/efi/bsdhop/export-sysroot.sh
+shutdown -p now
+```
+
+Back on macOS, fetch the libraries, build the agent and copy it to the image:
+
+```sh
+scripts/sync-image.sh images/freebsd.raw
+scripts/build-agent.sh
+scripts/sync-image.sh images/freebsd.raw
+```
+
+### 4. Install the agent
+
+Start the machine with its console again, and log in as `root`:
+
+```sh
+bin/bsdhop start --console images/freebsd.raw
+```
+
+In FreeBSD:
+
+```sh
+sh /boot/efi/bsdhop/install.sh
+shutdown -p now
+```
+
+To check the result, run `bin/bsdhop --ping images/freebsd.raw` on macOS. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down.
+
+### 5. Create a system
+
+Download an archive with FreeBSD 15.2, about 150 MB, start the machine and create a system named `test`:
+
+```sh
+curl -fL -o images/base.txz https://download.freebsd.org/releases/arm64/aarch64/15.2-RELEASE/base.txz
+bin/bsdhop start images/freebsd.raw
+bin/bsdhop import test images/base.txz
+```
+
+### After changing the agent
+
+Shut the machine down, run `scripts/build-agent.sh` and `scripts/sync-image.sh images/freebsd.raw`, start the machine again and run `bin/bsdhop --system sh /boot/efi/bsdhop/install.sh`. If the protocol version has changed, repeat step 4 instead.
+
+## Running
+
+Open a shell in the default system, or run single commands:
 
 ```sh
 bin/bsdhop
@@ -62,26 +135,6 @@ Input, output, error output, Ctrl-C and the exit code work as for a local comman
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
 `start`, `status`, `stop`, `import`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
-
-## Installing the agent
-
-The agent is a small Rust program that runs in FreeBSD and talks to macOS over a second serial port. The machine must be shut down each time you run `sync-image.sh`.
-
-1. On macOS, copy the guest scripts to the image: `scripts/sync-image.sh images/freebsd.raw`
-2. In FreeBSD, export the libraries needed for linking: `sh /boot/efi/bsdhop/export-sysroot.sh`, then `shutdown -p now`
-3. On macOS, fetch the libraries, build the agent and copy it to the image:
-
-   ```sh
-   scripts/sync-image.sh images/freebsd.raw
-   scripts/build-agent.sh
-   scripts/sync-image.sh images/freebsd.raw
-   ```
-
-4. In FreeBSD, on the console (`start --console`), install it: `sh /boot/efi/bsdhop/install.sh`, then `shutdown -p now`. Once an agent is installed, `bin/bsdhop --system sh /boot/efi/bsdhop/install.sh` does the same from macOS, unless the protocol version has changed
-
-After changing the agent, repeat only `build-agent.sh`, `sync-image.sh` and step 4.
-
-To test the connection, shut the machine down and run `bin/bsdhop --ping images/freebsd.raw`. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down. To test commands, start the machine and run `scripts/test-commands.sh`.
 
 ## Sharing a directory
 
@@ -117,7 +170,7 @@ bin/bsdhop sh -c 'printf "HTTP/1.0 200 OK\r\n\r\nhello from FreeBSD\n" | nc -N -
 curl localhost:8080
 ```
 
-To test forwarding, see the first lines of `scripts/test-forward.sh`.
+To test commands, start the machine and run `scripts/test-commands.sh`. To test forwarding, see the first lines of `scripts/test-forward.sh`.
 
 To test starting and stopping, run `scripts/test-background.sh images/freebsd.raw` while no machine is running.
 
@@ -147,3 +200,13 @@ bin/bsdhop remove web
 - Do not treat a system as a safe place for programs you do not trust: they can change the shared directory and use the network.
 
 To test this, start the machine with `--share <directory>` and run `scripts/test-systems.sh <directory> base.txz`. To test the shell, run `scripts/test-session.sh <name of a system>`; at the end, it shuts the machine down. To test the default system and the automatic start, run `scripts/test-default.sh images/freebsd.raw <name of a system>` while no machine is running.
+
+## Contributing
+
+Bug reports are welcome: open an issue and give your macOS version, the command and the whole error message. Changes to the code are not accepted for now, so please do not open pull requests. This is a project of one person, so answers may take time.
+
+Do not report security problems in issues, see [SECURITY.md](SECURITY.md).
+
+## License
+
+bsdhop is under the [MIT license](LICENSE). A patch in this repository contains fragments of FreeBSD, which keep their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
