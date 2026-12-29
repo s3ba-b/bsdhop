@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stage 1 is done: FreeBSD boots on this Mac and its login: prompt appears in the terminal; stage 2 is next
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1 and 2 are done: FreeBSD boots on this Mac, and the agent in FreeBSD answers ping with pong; stage 3 is next
 
 ## Goal
 
@@ -49,7 +49,7 @@ Write a macOS program that runs FreeBSD in a lightweight virtual machine and let
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
-| Language of the FreeBSD agent | Undecided | It may be different from Swift |
+| Language of the FreeBSD agent | Rust (decided 2026-12-29) | The compiler catches many memory errors. The agent is built on macOS for the target aarch64-unknown-freebsd |
 
 **Version comparison** (checked in the FreeBSD source code, branches releng/15.1, releng/15.2 and main):
 
@@ -153,6 +153,27 @@ The order is recommended, but not every stage needs the previous one. Example: N
 Step 1 was checked on 2026-12-29 with the commands `xcode-select -p`, `sw_vers`, `uname -m` and `swift --version`. It is the same as in the Linux plan. Steps 2–6 were done on the same day.
 
 **Disk space:** estimated need: .xz file 0.6 GB + extracted image up to 6.4 GB (5120 MiB file system + 1024 MiB swap, values from release/Makefile.vm), about 7 GB in total. The image files are not stored in the git repository.
+
+## Stage 2 in steps
+
+All steps were done on 2026-12-29.
+
+1. Check building Rust for FreeBSD arm64. Rust 1.100.1 has a ready standard library for aarch64-unknown-freebsd, so the agent is built on macOS. The FreeBSD libraries needed for linking (`sysroot/`) come from the image itself
+2. Add the second serial port. FreeBSD shows it as `/dev/ttyV1.0`
+3. Write the agent (`agent/`) and an rc.d service that starts it on every boot (`guest/`). daemon(8) restarts the agent if it exits
+4. Test with `scripts/run.sh --ping images/freebsd.raw`
+
+Protocol: one word per line. `ping` is answered with `pong`; `shutdown` shuts FreeBSD down. Stage 3 needs a different format, because command output can contain any bytes.
+
+| Test | Result |
+| --- | --- |
+| Ping, 4 runs | pong 15–16 s after machine start |
+| Agent killed | daemon(8) started a new one within 3 s |
+| Agent disabled | the program gives up after 60 s and ends with exit code 1 |
+| Shutdown through the agent, 2 runs | FreeBSD shuts down by itself |
+| Shutdown through `VZVirtualMachine.requestStop()`, 2 runs | FreeBSD did not react within 30 s: once during boot, once more than 60 s after the start |
+
+Files are moved between macOS and FreeBSD on the EFI partition of the image, because both systems can read and write it. The machine must be shut down when macOS opens it. This is a temporary method until stage 4.
 
 ## Building and signing
 

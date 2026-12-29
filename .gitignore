@@ -2,8 +2,12 @@
 .DS_Store
 ._*
 
-# Swift Package Manager build output
+# Build output
 .build/
+agent/target/
+
+# Files copied from the FreeBSD image for linking the agent
+sysroot/
 
 # FreeBSD disk images and archives (GitHub rejects files over 100 MB)
 images/

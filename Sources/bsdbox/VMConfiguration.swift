@@ -7,8 +7,8 @@ import Virtualization
 /// see "Conclusions for stage 1" in docs/plan.md.
 func makeConfiguration(
     image: URL,
-    serialInput: FileHandle,
-    serialOutput: FileHandle
+    console: (input: FileHandle, output: FileHandle),
+    agent: (input: FileHandle, output: FileHandle)
 ) throws -> VZVirtualMachineConfiguration {
     let config = VZVirtualMachineConfiguration()
     config.platform = VZGenericPlatformConfiguration()
@@ -30,12 +30,15 @@ func makeConfiguration(
     network.attachment = VZNATNetworkDeviceAttachment()
     config.networkDevices = [network]
 
-    let serial = VZVirtioConsoleDeviceSerialPortConfiguration()
-    serial.attachment = VZFileHandleSerialPortAttachment(
-        fileHandleForReading: serialInput,
-        fileHandleForWriting: serialOutput
-    )
-    config.serialPorts = [serial]
+    // The order matters: FreeBSD names the ports /dev/ttyV0.0 and /dev/ttyV1.0.
+    config.serialPorts = [console, agent].map { port in
+        let serial = VZVirtioConsoleDeviceSerialPortConfiguration()
+        serial.attachment = VZFileHandleSerialPortAttachment(
+            fileHandleForReading: port.input,
+            fileHandleForWriting: port.output
+        )
+        return serial
+    }
 
     // The boot loader needs a display, even though nothing shows it.
     let graphics = VZVirtioGraphicsDeviceConfiguration()

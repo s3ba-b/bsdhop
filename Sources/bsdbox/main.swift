@@ -19,7 +19,7 @@ func finish(_ code: Int32) -> Never {
 final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
     func guestDidStop(_ virtualMachine: VZVirtualMachine) {
         log("the machine has shut down")
-        finish(0)
+        finish(exitCode)
     }
 
     func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: any Error) {
@@ -28,18 +28,29 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
     }
 }
 
-guard CommandLine.arguments.count == 2 else {
-    log("usage: bsdbox <disk-image.raw>")
+var arguments = Array(CommandLine.arguments.dropFirst())
+let pingOnly = arguments.first == "--ping"
+if pingOnly { arguments.removeFirst() }
+guard arguments.count == 1, !arguments[0].hasPrefix("-") else {
+    log("usage: bsdbox [--ping] <disk-image.raw>")
     exit(2)
 }
 
+/// The exit code to use when FreeBSD shuts down.
+var exitCode: Int32 = 0
+
 let keyboard = Pipe()
+// FileHandle.nullDevice has no file descriptor, and the framework rejects it.
+let consoleOutput = pingOnly
+    ? FileHandle(forWritingAtPath: "/dev/null")!
+    : FileHandle.standardOutput
+let agent = AgentClient()
 let machine: VZVirtualMachine
 do {
     machine = VZVirtualMachine(configuration: try makeConfiguration(
-        image: URL(fileURLWithPath: CommandLine.arguments[1]),
-        serialInput: keyboard.fileHandleForReading,
-        serialOutput: .standardOutput
+        image: URL(fileURLWithPath: arguments[0]),
+        console: (keyboard.fileHandleForReading, consoleOutput),
+        agent: (agent.machineInput, agent.machineOutput)
     ))
 } catch {
     log("cannot configure the machine: \(error)")
@@ -55,8 +66,39 @@ func stopMachine() {
     machine.stop { error in
         MainActor.assumeIsolated {
             if let error { log("cannot stop the machine: \(error)") }
-            finish(error == nil ? 0 : 1)
+            finish(error == nil ? exitCode : 1)
         }
+    }
+}
+
+/// Asks the agent to shut FreeBSD down, and stops the machine by force if that
+/// takes more than 30 seconds. `VZVirtualMachine.requestStop()` is not used,
+/// because FreeBSD did not react to it (see stage 2 in docs/plan.md).
+@MainActor
+func shutDownMachine() {
+    agent.sendShutdown()
+    Task { @MainActor in
+        try? await Task.sleep(for: .seconds(30))
+        log("the machine did not shut down in time; stopping it")
+        stopMachine()
+    }
+}
+
+/// Boots, waits for the agent's answer, prints it and shuts down.
+@MainActor
+func ping() {
+    let started = Date()
+    log("machine started; waiting for the agent")
+    agent.waitForPong(timeout: 60) { answered in
+        if answered {
+            print("pong")
+            log(String(format: "the agent answered after %.1f s", Date().timeIntervalSince(started)))
+        } else {
+            log("the agent did not answer in 60 s; stopping the machine")
+            exitCode = 1
+            return stopMachine()
+        }
+        shutDownMachine()
     }
 }
 
@@ -83,6 +125,7 @@ machine.start { result in
             log("cannot start the machine: \(error)")
             finish(1)
         }
+        if pingOnly { return ping() }
         log("machine started; press Ctrl-] to stop it")
         Terminal.enterRawMode()
         input.resume()
