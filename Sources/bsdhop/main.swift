@@ -41,6 +41,10 @@ let usage = """
     Systems:
            bsdhop import <name> <base.txz>
                create a system from an archive; the first one becomes the default
+           bsdhop export <name> <file.tzst>
+               save a stopped system in a file, which import accepts
+           bsdhop clone <name> <new name>
+               copy a stopped system
            bsdhop list
                show the systems
            bsdhop set-default <name>
@@ -172,6 +176,10 @@ case "stop" where arguments.count == 1:
     CommandClient.ask(.shutdown)
 case "import" where arguments.count == 3:
     Systems.importArchive(arguments[2], name: arguments[1])
+case "export" where arguments.count == 3:
+    Systems.export(arguments[1], to: arguments[2])
+case "clone" where arguments.count == 3:
+    Systems.call(["clone", arguments[1], arguments[2]])
 case "-d" where arguments.count == 2:
     Systems.openShell(name: arguments[1])
 case "-d" where arguments.count > 2:
@@ -186,7 +194,7 @@ case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "import", "list", "set-default", "stop", "status", "remove":
+case "import", "export", "clone", "list", "set-default", "stop", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()

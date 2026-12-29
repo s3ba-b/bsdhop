@@ -7,6 +7,9 @@ final class CommandClient: @unchecked Sendable {
     /// The exit code for errors of bsdhop itself, as in ssh.
     static let ownError: Int32 = 255
 
+    /// Called with the exit code before the program ends. Set before `run`.
+    nonisolated(unsafe) static var whenDone: ((Int32) -> Void)?
+
     private let socket: Int32
     private let writeLock = NSLock()
     /// Guards `inputCredit`.
@@ -78,9 +81,14 @@ final class CommandClient: @unchecked Sendable {
         fail("the machine did not start")
     }
 
+    private static func end(_ code: Int32) -> Never {
+        whenDone?(code)
+        exit(code)
+    }
+
     private static func fail(_ message: String) -> Never {
         report(message)
-        exit(ownError)
+        end(ownError)
     }
 
     private static func report(_ message: String) {
@@ -169,7 +177,9 @@ final class CommandClient: @unchecked Sendable {
             // If our output is a closed pipe, SIGPIPE ends the program here,
             // and `bsdhop start` tells the command.
             let descriptor = frame.kind == .stdout ? STDOUT_FILENO : STDERR_FILENO
-            guard Self.writeAll(frame.payload, to: descriptor) else { exit(Self.ownError) }
+            guard Self.writeAll(frame.payload, to: descriptor) else {
+                Self.fail("cannot write the output: \(String(cString: strerror(errno)))")
+            }
             send(.credit(frame.payload.count))
         case .credit:
             credit.lock()
@@ -177,10 +187,10 @@ final class CommandClient: @unchecked Sendable {
             credit.signal()
             credit.unlock()
         case .exit:
-            exit(Int32(frame.payload.first ?? 255))
+            Self.end(Int32(frame.payload.first ?? 255))
         case .failed:
             Self.report(String(decoding: frame.payload.dropFirst(), as: UTF8.self))
-            exit(Int32(frame.payload.first ?? 255))
+            Self.end(Int32(frame.payload.first ?? 255))
         default:
             break
         }

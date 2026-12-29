@@ -162,7 +162,7 @@ Priority 1, daily work and data:
 | # | Stage | Found in | Cost | Why |
 | --- | --- | --- | --- | --- |
 | 10 | Choosing the number of processors and the memory | both | S | DONE. They were fixed at 2 processors and 2 GB |
-| 11 | Exporting and cloning a system | both | S | There is no command that makes a copy |
+| 11 | Exporting and cloning a system | both | S | DONE. There was no command that makes a copy |
 | 12 | A larger disk | both | M | A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
 | 16 | Installation with one command | both | L | Now it takes 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
 | 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | The protocol already allows it |
@@ -431,6 +431,20 @@ All steps were done on 2026-12-29.
 2. Check the values before the start: at most the processors and the memory of the Mac, and at least 512 MB, with which FreeBSD boots and runs a system
 3. Remember both values with the other options, and show them in `bsdhop status`
 4. Test with `scripts/test-machine.sh <disk-image.raw>`. The variable `BSDHOP_HOME` gives a test its own settings, so it does not touch the user's machine
+
+## Stage 11 in steps
+
+All steps were done on 2026-12-29.
+
+1. Add `bsdhop export <name> <file>`. FreeBSD packs the system with tar and zstd, and `import` reads such a file. FreeBSD 15.2 takes about 210 MB in it
+2. Add `bsdhop clone <name> <new name>`, which copies the files inside FreeBSD
+3. Refuse to copy a running system, because its files may change during the copying. A command that arrives in the meantime waits
+4. Leave nothing after a failed or interrupted copy, and never replace an existing file or system
+5. Test with `scripts/test-systems.sh`. A clone was also compared with its original with mtree(8): the same permissions, owners, flags, links and checksums
+
+`tar --zstd` was not used, because it adds zeros to the end of its standard output (libarchive 3.8.11). FreeBSD could then not read the last 6 files of the archive. The test that imports an exported system found this.
+
+The first export after the machine starts took 105 s on an external drive, and 3 s when the files were already in the memory of FreeBSD.
 
 ## Building and signing
 

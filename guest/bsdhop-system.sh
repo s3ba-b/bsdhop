@@ -55,7 +55,8 @@ delete() {
     rm -rfx "$1"
 }
 
-import() { # name; the archive comes from the standard input
+# Creates a system in a hidden directory first, so that a failure leaves nothing.
+create() { # name, command that fills the directory $new
     check_name "$1"
     [ ! -e "$root/$1" ] || fail "the system $1 already exists"
     new=$root/.new-$1
@@ -65,9 +66,7 @@ import() { # name; the archive comes from the standard input
     trap 'delete "$new"' EXIT
     trap 'exit 1' HUP INT TERM
 
-    # macOS adds attributes to archives that FreeBSD cannot store. The option
-    # has to come after -p, which turns them on.
-    tar -C "$new" -xpf - --no-xattrs || fail "cannot unpack the archive"
+    "$2" || exit 1
     [ -x "$new/bin/freebsd-version" ] && [ -x "$new/bin/sh" ] && [ -f "$new/etc/rc" ] ||
         fail "the archive does not contain a FreeBSD system"
     # Programs newer than the kernel may not work.
@@ -77,13 +76,33 @@ import() { # name; the archive comes from the standard input
         fail "the archive is newer than FreeBSD in the machine"
 
     # All systems share the network of the machine, so only one may use port 514.
-    echo 'syslogd_flags="-ss"' >>"$new/etc/rc.conf"
+    # An exported system has this line already.
+    grep -qs '^syslogd_flags=' "$new/etc/rc.conf" ||
+        echo 'syslogd_flags="-ss"' >>"$new/etc/rc.conf"
     mkdir -p "$new$share"
     sync
     mv "$new" "$root/$1" || exit 1
     trap - EXIT
-    echo "imported $1: FreeBSD $("$root/$1/bin/freebsd-version" -u)"
+    echo "created $1: FreeBSD $("$root/$1/bin/freebsd-version" -u)"
     [ -n "$(default_name)" ] || { set_default "$1" && echo "$1 is now the default system"; }
+}
+
+unpack() {
+    # macOS adds attributes to archives that FreeBSD cannot store. The option
+    # has to come after -p, which turns them on.
+    tar -C "$new" -xpf - --no-xattrs || fail "cannot unpack the archive"
+}
+
+# Files of a running program may change while they are being copied.
+check_stopped() {
+    ! is_running "$1" || fail "$1 is running; stop it first with: bsdhop stop $1"
+}
+
+pack() { tar -C "$root/$1" --one-file-system -cf - .; }
+
+copy() {
+    set -o pipefail
+    pack "$source" | tar -C "$new" -xpf - || fail "cannot copy $source"
 }
 
 start() {
@@ -124,13 +143,21 @@ stop() {
 }
 
 # Two commands may need the same system at the same moment.
-locked() { # start or stop, name
-    lockf -k "/var/run/bsdhop-$2.lock" "$0" "locked-$1" "$2"
+locked() { # start, stop, export or clone; name; more arguments
+    action=$1
+    shift
+    lockf -k "/var/run/bsdhop-$1.lock" "$0" "locked-$action" "$@"
 }
 
 case ${1-} in
 import)
-    import "$2" ;;
+    create "$2" unpack ;;
+export)
+    check_exists "$2"
+    locked export "$2" ;;
+clone)
+    check_exists "$2"
+    locked clone "$2" "$3" ;;
 run)
     choose "$2"
     shift 2
@@ -179,6 +206,16 @@ locked-start)
     start "$2" ;;
 locked-stop)
     stop "$2" ;;
+locked-export)
+    check_stopped "$2"
+    # `tar --zstd` adds zeros to the end of its standard output, and then tar
+    # cannot read the last files.
+    set -o pipefail
+    pack "$2" | zstd -q -T0 || fail "cannot read all files of $2" ;;
+locked-clone)
+    check_stopped "$2"
+    source=$2
+    create "$3" copy ;;
 *)
     fail "wrong use of bsdhop-system" ;;
 esac

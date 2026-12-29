@@ -38,6 +38,31 @@ enum Systems {
         call(["import", name])
     }
 
+    /// Writes the system to a new file. Until it is complete, the file has
+    /// another name, and it is deleted if anything goes wrong.
+    static func export(_ name: String, to path: String) -> Never {
+        guard access(path, F_OK) != 0 else { fail("\(path) already exists") }
+        let partial = path + ".partial"
+        let archive = open(partial, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        guard archive >= 0 else {
+            fail("cannot create \(partial): \(String(cString: strerror(errno)))")
+        }
+        dup2(archive, STDOUT_FILENO)
+        FileHandle.standardError.write(Data("bsdhop: exporting; this can take 2 minutes\n".utf8))
+        CommandClient.whenDone = { code in
+            guard code == 0 else {
+                unlink(partial)
+                return
+            }
+            // Unlike rename, this never replaces a file.
+            guard fsync(archive) == 0, renamex_np(partial, path, UInt32(RENAME_EXCL)) == 0 else {
+                fail("cannot save \(path): \(String(cString: strerror(errno))); the copy is in \(partial)")
+            }
+            FileHandle.standardError.write(Data("bsdhop: exported \(name) to \(path)\n".utf8))
+        }
+        call(["export", name])
+    }
+
     static func remove(_ name: String, isConfirmed: Bool) -> Never {
         if !isConfirmed {
             guard isatty(STDIN_FILENO) == 1 else {

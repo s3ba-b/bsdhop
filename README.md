@@ -134,7 +134,7 @@ Input, output, error output, Ctrl-C and the exit code work as for a local comman
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `import`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`start`, `status`, `stop`, `import`, `export`, `clone`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Processors and memory
 
@@ -199,7 +199,9 @@ bin/bsdhop -d web freebsd-version
 bin/bsdhop -d web pkg install -y nginx
 bin/bsdhop list
 bin/bsdhop stop web
-bin/bsdhop set-default web
+bin/bsdhop export web web.tzst
+bin/bsdhop clone web web2
+bin/bsdhop set-default web2
 bin/bsdhop remove web
 ```
 
@@ -207,6 +209,7 @@ bin/bsdhop remove web
 - `bsdhop -d web` opens a shell. Full-screen programs, Ctrl-C and changes of the window size work in it. Type `exit` to leave. Closing the window ends the programs started in it.
 - A system starts with its first command, together with the services enabled in its `/etc/rc.conf`, and runs until `stop <name>` or until the machine stops.
 - The directory from `--share` is `/mnt/mac` in every system. `--forward` works too, because the network is shared. Two systems cannot use the same port.
+- `export` and `clone` copy a system, so stop it first. `import` accepts an exported file, also on another Mac. Keep it private: it holds everything from the system, including passwords and keys.
 - `remove` deletes all files of the system, but not those in `/mnt/mac`.
 - FreeBSD 15.2 takes about 700 MB. A new disk image has about 2.1 GB of free space.
 - Do not treat a system as a safe place for programs you do not trust: they can change the shared directory and use the network.

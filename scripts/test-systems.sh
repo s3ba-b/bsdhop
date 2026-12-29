@@ -2,7 +2,7 @@
 # Test separate FreeBSD systems. Start the machine first:
 # bin/bsdhop start --share <directory> images/freebsd.raw
 # The tests need about 1 GB of free space in FreeBSD. They create the systems
-# test-a and test-b, and remove them at the end.
+# test-a, test-b and test-c, and remove them at the end.
 b=$(cd "$(dirname "$0")/.." && pwd)/bin/bsdhop
 share=${1:?usage: test-systems.sh <shared directory> <base.txz>}
 archive=${2:?usage: test-systems.sh <shared directory> <base.txz>}
@@ -23,14 +23,14 @@ check() { # name, expected, actual
 in_a() { "$b" -d test-a "$@" </dev/null; }
 in_b() { "$b" -d test-b "$@" </dev/null; }
 clean_up() {
-    "$b" list </dev/null | awk '/^test-[ab] / {print $1}' | while read -r name; do
+    "$b" list </dev/null | awk '/^test-[abc] / {print $1}' | while read -r name; do
         "$b" remove --yes "$name" </dev/null >/dev/null
     done
     rm -rf "$work" "$mac"
 }
 trap clean_up EXIT
 
-"$b" list </dev/null | grep -q '^test-[ab] ' && { echo "test-a or test-b already exists"; trap - EXIT; exit 1; }
+"$b" list </dev/null | grep -q '^test-[abc] ' && { echo "test-a, test-b or test-c already exists"; trap - EXIT; exit 1; }
 
 "$b" import test-a "$archive" 2>/dev/null | sed 's/^/      /'
 check "import" test-a "$("$b" list </dev/null | awk '/^test-a / {print $1}')"
@@ -96,6 +96,35 @@ check "background programs keep running" 1 "$(in_a sh -c 'ps ax | grep -c "[s]le
 "$b" stop test-a </dev/null
 check "stop" stopped "$("$b" list </dev/null | awk '/^test-a / {print $2}')"
 check "files stay after a stop" "only-a 0" "$(in_a cat /root/file) $(in_a sh -c 'ps ax | grep -c "[s]leep 1000"')"
+
+# The files of a system survive an export, an import and a clone.
+summary() { # name
+    "$b" -d "$1" sh -c 'cat /root/kept; ls -lo /root/kept | cut -d" " -f1,3-5 | xargs
+        ls -li /root/kept /root/link | cut -d" " -f1 | uniq | wc -l; ls -lo /libexec/ld-elf.so.1 | grep -o schg
+        grep -c syslogd_flags /etc/rc.conf' </dev/null | xargs
+}
+in_b sh -c 'echo kept >/root/kept; ln /root/kept /root/link; chmod 640 /root/kept; chown 7:8 /root/kept; chflags uchg /root/kept'
+before=$(summary test-b)
+"$b" export test-b "$work/b.tzst" </dev/null 2>/dev/null
+check "export of a running system" "1 no file" "$? $(ls "$work"/b.tzst* 2>/dev/null || echo no file)"
+"$b" stop test-b </dev/null
+"$b" export test-b "$work/b.tzst" </dev/null 2>/dev/null
+check "export" 0 $?
+sum=$(shasum "$work/b.tzst")
+"$b" export test-b "$work/b.tzst" </dev/null 2>/dev/null
+check "export does not replace a file" "1 $sum" "$? $(shasum "$work/b.tzst")"
+"$b" export test-b "$work/cut.tzst" </dev/null 2>/dev/null &
+sleep 0.3
+kill -TERM $!
+wait $!
+check "interrupted export leaves nothing" "" "$(ls "$work"/cut.tzst* 2>/dev/null)"
+"$b" clone test-b test-c </dev/null >/dev/null
+check "clone" "$before" "$(summary test-c)"
+"$b" clone test-b test-c </dev/null 2>/dev/null
+check "clone does not replace a system" 1 $?
+"$b" remove --yes test-b </dev/null >/dev/null
+"$b" import test-b "$work/b.tzst" >/dev/null 2>&1
+check "import of an exported system" "$before" "$(summary test-b)"
 
 echo "from macOS" >"$mac/file"
 check "shared directory" "from macOS" "$(in_a cat "/mnt/mac/$(basename "$mac")/file")"
