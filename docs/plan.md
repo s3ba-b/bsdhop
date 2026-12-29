@@ -2,11 +2,13 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); all 7 stages are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, and `bsdbox import` creates separate FreeBSD systems in it
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–8 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, `bsdbox import` creates separate FreeBSD systems in it, and `bsdbox -d <name>` opens a shell in them; stage 9 is next
 
 ## Goal
 
 Write a macOS program that runs FreeBSD in a lightweight virtual machine and lets you run FreeBSD commands from the macOS terminal. This is a learning project, not a replacement for existing tools.
+
+The user works in separate FreeBSD systems (jails), as with distributions in WSL 2. The virtual machine is only the background that runs them (decided 2026-12-29, stages 8 and 9).
 
 ## Main differences from the Linux plan
 
@@ -53,6 +55,7 @@ Write a macOS program that runs FreeBSD in a lightweight virtual machine and let
 | Port forwarding | Through the agent, over the serial port (decided 2026-12-29) | Reaches servers that listen only on 127.0.0.1 in FreeBSD, and needs neither an IP address nor macOS network permissions. It is slower than TCP to the machine (stage 5) |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
 | Language of the FreeBSD agent | Rust (decided 2026-12-29) | The compiler catches many memory errors. The agent is built on macOS for the target aarch64-unknown-freebsd |
+| Where the user works | In separate systems (jails), not in the machine itself (decided 2026-12-29; until stage 9, commands without `-d` still run in the machine) | This is how WSL 2 works. Mistakes stay in a system that can be deleted and imported again |
 
 **Version comparison** (checked in the FreeBSD source code, branches releng/15.1, releng/15.2 and main):
 
@@ -128,6 +131,8 @@ Conclusions for stage 1 (written before the test):
 | 5 | Network and port forwarding | localhost (ports); gns sets IP addresses, routes and DNS | `curl localhost:8080` on macOS reaches a server in FreeBSD |
 | 6 | Background process managing the VM | wslservice.exe | The VM keeps running after the terminal is closed |
 | 7 | Importing a FreeBSD system from base.txz | `wsl --import` | `bsdbox import base.txz` creates a working jail |
+| 8 | Interactive session in a system | `wsl -d <name>` | `bsdbox -d test` opens a shell in the jail `test`; vi and Ctrl-C work in it |
+| 9 | Hiding the machine | `wsl`, `wsl --set-default`, `wsl --system` | With the machine off, `bsdbox` starts it and opens a shell in the default system |
 
 The order is recommended, but not every stage needs the previous one. Example: NFS (stage 4) is mounted with the mount command in FreeBSD, without stage 3. Stages 1–3 already give a usable result.
 
@@ -143,6 +148,10 @@ The order is recommended, but not every stage needs the previous one. Example: N
 **Stage 5:** the VZNATNetworkDeviceAttachment class has no port forwarding settings, so forwarding has to be written. There are two ways: through the agent, or over TCP to the machine's IP address. Both were measured, and the first was chosen (see "Stage 5 in steps"). Custom networks through vmnet require the com.apple.vm.networking entitlement, which Apple grants on request.
 
 **Stage 7:** distributions in WSL 2 run in one machine and share a kernel. A jail works similarly. Limitation: the FreeBSD version in the jail cannot be newer than the version in the machine. This stage does not cover an ordinary Linux distribution from a .tar.
+
+**Stage 8:** the agent passes only plain data, so a shell shows no prompt and vi does not work. The shell needs a pseudo-terminal: a terminal made by software, which programs use like a real one. Stage 8 comes before stage 9, because without a session it is hard to work in a jail at all.
+
+**Stage 9:** `bsdbox ls /` now runs in the machine. After this stage it runs in the default system, and the machine is reached only with `--system`, for repairs and for things a jail cannot do: loading kernel modules, managing disks and changing how FreeBSD boots.
 
 ## Stage 1 in steps
 
@@ -308,8 +317,46 @@ Problems found on the way:
 Limits of this stage:
 
 - The systems share the network of the machine, so two servers cannot use the same port.
-- Full-screen programs do not work, as in stage 3.
+- Full-screen programs do not work (until stage 8).
 - The disk image has room for two systems of this size, with about 0.7 GB left.
+
+## Stage 8 in steps
+
+All steps were done on 2026-12-29.
+
+1. Agent: start a command in a pseudo-terminal when macOS asks for one
+2. Protocol: the messages `terminal` and `resize` ([protocol.md](protocol.md)). The protocol version is now 3, so the agent has to be installed again
+3. macOS: `bsdbox -d <name>` without a command opens the login shell of root. The terminal goes into raw mode, so every key, also Ctrl-C, reaches FreeBSD
+4. Restore the macOS terminal after every ending: `exit`, an error, a killed bsdbox and a stopped machine
+5. Commands with plain data work as before. If the input or output is not a terminal, `bsdbox -d <name>` runs the shell without one: `echo ls | bsdbox -d test`
+6. Test with `scripts/test-session.sh <name>`: 18 checks
+
+100,000 lines of output arrived in 0.4 s. `top` works too.
+
+Limits of this stage:
+
+- Only the shell gets a terminal. `bsdbox -d test vi file` does not work; open the shell first.
+- If bsdbox is ended with `kill -9`, it cannot restore the terminal. The command `reset` does it.
+
+## Stage 9 in steps
+
+Planned, not started. Names of commands are proposals.
+
+| Command | Now | After this stage |
+| --- | --- | --- |
+| `bsdbox` | prints the usage | opens a shell in the default system |
+| `bsdbox ls /` | runs in the machine | runs in the default system |
+| `bsdbox -d test` | opens a shell in `test` (after stage 8) | the same |
+| `bsdbox set-default test` | does not exist | makes `test` the default system |
+| `bsdbox --system [command]` | does not exist | runs in the machine |
+
+1. Add the default system. The first imported system becomes the default
+2. Add `--system`, and use it in the scripts in `scripts/` and in the README instructions that need the machine itself
+3. Run commands without `-d` in the default system. If there is none, explain how to import one
+4. Remember the disk image and the `--share` and `--forward` options, and start the machine when a command needs it. Starting takes about 15 seconds, so show a message
+5. Test: a command with the machine off, two first commands at once, no default system, and a removed default system
+
+To decide during this stage: whether the machine should also stop by itself when it is not used.
 
 ## Building and signing
 

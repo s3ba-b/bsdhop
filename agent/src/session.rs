@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
 use std::os::unix::ffi::OsStringExt;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -28,6 +29,8 @@ struct Handle {
 
 enum Target {
     ProcessGroup(libc::pid_t),
+    /// A command in a pseudo-terminal, and our side of the terminal.
+    Terminal(libc::pid_t, File),
     /// None until the connection is made.
     Connection(Option<TcpStream>),
 }
@@ -107,6 +110,7 @@ pub fn serve(
             send(&output, kind::RECEIVED, 0, &size.to_be_bytes())?;
             match frame.kind {
                 kind::EXEC => start(frame, &output, &running)?,
+                kind::TERMINAL => start_terminal(frame, &output, &running)?,
                 kind::CONNECT => connect(frame, &output, &running),
                 kind::SHUTDOWN => shut_down()?,
                 _ => pass_on(frame, &running),
@@ -122,9 +126,18 @@ fn pass_on(frame: Frame, running: &Running) {
     let Some(handle) = running.get(&frame.id) else { return };
     match frame.kind {
         kind::STDIN => drop(handle.input.send(frame.payload)),
+        kind::RESIZE => {
+            if let (Target::Terminal(_, terminal), Some(size)) =
+                (&handle.target, window_size(&frame.payload))
+            {
+                // The kernel tells the program in the terminal with SIGWINCH.
+                // SAFETY: the pointer is valid during the call.
+                unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+            }
+        }
         kind::CREDIT => handle.credit.add(number(&frame.payload, 0).unwrap_or(0) as usize),
         kind::SIGNAL => match &handle.target {
-            Target::ProcessGroup(group) => {
+            Target::ProcessGroup(group) | Target::Terminal(group, _) => {
                 if let Some(&signal) = frame.payload.first() {
                     // SAFETY: killpg has no memory effects. The process is not
                     // reaped before it leaves `running`, so the id is still its own.
@@ -167,12 +180,7 @@ fn start(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
     let id = frame.id;
     let mut child = match spawn(&frame.payload) {
         Ok(child) => child,
-        Err((program, error)) => {
-            let code = if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 };
-            let mut payload = vec![code];
-            payload.extend(format!("{program}: {error}").bytes());
-            return send(output, kind::FAILED, id, &payload);
-        }
+        Err(error) => return send(output, kind::FAILED, id, &error),
     };
 
     let (receiver, credit) = register(id, Target::ProcessGroup(child.id() as libc::pid_t), running);
@@ -189,6 +197,31 @@ fn start(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
         // The exit code goes last, after all output.
         let _ = stdout.join();
         let _ = stderr.join();
+        let code = finish(child, id, &running);
+        let _ = send(&output, kind::EXIT, id, &[code]);
+    });
+    Ok(())
+}
+
+/// Starts a command in a new pseudo-terminal, which programs use like a real one.
+fn start_terminal(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
+    let id = frame.id;
+    let (child, terminal) = match spawn_terminal(&frame.payload) {
+        Ok(result) => result,
+        Err(error) => return send(output, kind::FAILED, id, &error),
+    };
+    let halves = terminal.try_clone().and_then(|sending| Ok((sending, terminal.try_clone()?)));
+    let (sending, receiving) = halves?;
+    let target = Target::Terminal(child.id() as libc::pid_t, terminal);
+    let (receiver, credit) = register(id, target, running);
+
+    let to_host = output.clone();
+    thread::spawn(move || feed(sending, &receiver, id, &to_host));
+    let (output, running) = (output.clone(), running.clone());
+    thread::spawn(move || {
+        // The output ends when the command does, because the kernel then takes
+        // the terminal away from all programs that still use it.
+        let _ = forward(receiving, kind::STDOUT, id, &output, &credit).join();
         let code = finish(child, id, &running);
         let _ = send(&output, kind::EXIT, id, &[code]);
     });
@@ -245,11 +278,91 @@ fn connect(frame: Frame, output: &Output, running: &Running) {
     });
 }
 
-fn spawn(payload: &[u8]) -> Result<Child, (String, io::Error)> {
+/// Reads the number of rows and columns, 2 bytes each.
+fn window_size(payload: &[u8]) -> Option<libc::winsize> {
+    let &[a, b, c, d] = payload.get(..4)? else { return None };
+    Some(libc::winsize {
+        ws_row: u16::from_be_bytes([a, b]),
+        ws_col: u16::from_be_bytes([c, d]),
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    })
+}
+
+/// The payload of a `failed` frame.
+fn failure(program: &str, error: &io::Error) -> Vec<u8> {
+    let code = if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 };
+    let mut payload = vec![code];
+    payload.extend(format!("{program}: {error}").bytes());
+    payload
+}
+
+fn spawn(payload: &[u8]) -> Result<Child, Vec<u8>> {
+    let (program, mut command) = command(payload);
+    command
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| failure(&program, &error))
+}
+
+fn spawn_terminal(payload: &[u8]) -> Result<(Child, File), Vec<u8>> {
+    let invalid = || failure("terminal", &io::ErrorKind::InvalidInput.into());
+    let size = window_size(payload).ok_or_else(invalid)?;
+    // The type of the terminal comes before the command.
+    let rest = &payload[4..];
+    let end = rest.iter().position(|&byte| byte == 0).ok_or_else(invalid)?;
+    let (program, mut command) = command(&rest[end + 1..]);
+    command.env("TERM", OsString::from_vec(rest[..end].to_vec()));
+
+    let mut start = || {
+        let (terminal, programs_side) = open_terminal(size)?;
+        command
+            .stdin(programs_side.try_clone()?)
+            .stdout(programs_side.try_clone()?)
+            .stderr(programs_side);
+        // SAFETY: both functions may be called between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                // Ctrl-C and similar work only in the controlling terminal of a session.
+                if libc::setsid() == -1 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        // `command` keeps the program's side open until this function returns.
+        Ok((command.spawn()?, terminal))
+    };
+    start().map_err(|error| failure(&program, &error))
+}
+
+fn open_terminal(mut size: libc::winsize) -> io::Result<(File, OwnedFd)> {
+    let (mut ours, mut programs) = (-1, -1);
+    // SAFETY: the pointers are valid during the call, and after success both
+    // descriptors are open and belong to nobody else.
+    unsafe {
+        let no_name = std::ptr::null_mut();
+        let settings = std::ptr::null_mut();
+        if libc::openpty(&mut ours, &mut programs, no_name, settings, &mut size) == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        // Other commands must not keep this terminal open.
+        libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);
+        libc::fcntl(programs, libc::F_SETFD, libc::FD_CLOEXEC);
+        Ok((File::from_raw_fd(ours), OwnedFd::from_raw_fd(programs)))
+    }
+}
+
+/// Returns the name of the program and the command that starts it.
+fn command(payload: &[u8]) -> (String, Command) {
     let payload = payload.strip_suffix(b"\0").unwrap_or(payload);
     let mut words = payload.split(|&byte| byte == 0).map(|word| OsString::from_vec(word.to_vec()));
     let program = words.next().unwrap_or_default();
-    Command::new(&program)
+    let mut command = Command::new(&program);
+    command
         .args(words)
         .env_clear()
         .envs([
@@ -260,13 +373,8 @@ fn spawn(payload: &[u8]) -> Result<Child, (String, io::Error)> {
             ("SHELL", "/bin/sh"),
             ("LANG", "C.UTF-8"),
         ])
-        .current_dir("/")
-        .process_group(0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| (program.to_string_lossy().into_owned(), error))
+        .current_dir("/");
+    (program.to_string_lossy().into_owned(), command)
 }
 
 /// Writes the host's input to `target` and reports how much was consumed.
@@ -414,6 +522,30 @@ mod tests {
         while host.next().kind != kind::STDOUT {}
         host.send(kind::SIGNAL, 1, &[libc::SIGTERM as u8]);
         assert_eq!(host.finish(1).2.payload, [128 + libc::SIGTERM as u8]);
+    }
+
+    const SIZE: &[u8] = &[0, 30, 0, 100];
+
+    #[test]
+    fn terminal_has_a_size_a_type_and_an_exit_code() {
+        let mut host = Host::new();
+        host.send(kind::TERMINAL, 1,
+            &[SIZE, b"xterm\0sh\0-c\0test -t 0 && stty size && echo $TERM; exit 3\0"].concat());
+        let (out, _, last) = host.finish(1);
+        assert_eq!((out.as_slice(), last.payload), (&b"30 100\r\nxterm\r\n"[..], vec![3]));
+    }
+
+    #[test]
+    fn terminal_passes_ctrl_c_and_a_new_size() {
+        let mut host = Host::new();
+        host.send(kind::TERMINAL, 1,
+            &[SIZE, b"xterm\0sh\0-c\0trap 'stty size; exit 5' INT; echo ready; while :; do sleep 1; done\0"].concat());
+        while host.next().kind != kind::STDOUT {}
+        host.send(kind::RESIZE, 1, &[0, 40, 0, 120]);
+        host.send(kind::STDIN, 1, b"\x03");
+        let (out, _, last) = host.finish(1);
+        assert!(out.ends_with(b"40 120\r\n"), "{}", String::from_utf8_lossy(&out));
+        assert_eq!(last.payload, [5]);
     }
 
     /// Starts a server for one connection and returns its port.

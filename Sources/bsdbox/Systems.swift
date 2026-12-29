@@ -9,6 +9,12 @@ enum Systems {
         CommandClient.run([program] + arguments)
     }
 
+    /// Opens a shell. Without a terminal, the shell reads commands from the input.
+    static func openShell(name: String) -> Never {
+        let inTerminal = isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
+        CommandClient.run([program, "shell", name], inTerminal: inTerminal)
+    }
+
     static func importArchive(_ path: String, name: String) -> Never {
         let archive = open(path, O_RDONLY)
         guard archive >= 0 else {

@@ -65,7 +65,7 @@ check "archive without FreeBSD" "bsdbox: the archive does not contain a FreeBSD 
     "$(cat "$work/other.txt")"
 check "damaged archive" "bsdbox: cannot unpack the archive" "$(cat "$work/cut.txt")"
 check "failed and interrupted imports leave nothing" test-a \
-    "$("$b" sh -c "ls -A $systems | grep test" </dev/null)"
+    "$("$b" sh -c "ls -A $systems | grep test-" </dev/null)"
 check "existing name" "bsdbox: the system test-a already exists" \
     "$("$b" import test-a "$work/small.tar" 2>&1 >/dev/null | grep -v importing)"
 

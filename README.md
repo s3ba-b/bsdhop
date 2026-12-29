@@ -6,7 +6,7 @@ This is a learning project, not a replacement for existing tools.
 
 ## Status
 
-All 7 planned stages are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, it can use a directory from macOS, macOS can reach its servers through localhost, the machine runs in the background, and separate FreeBSD systems (jails) can be installed in it.
+Stages 1 to 8 of 9 are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, it can use a directory from macOS, macOS can reach its servers through localhost, the machine runs in the background, separate FreeBSD systems (jails) can be installed in it, and a shell can be opened in them. Hiding the machine completely is still missing.
 
 The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/plan.md).
 
@@ -51,7 +51,7 @@ bin/bsdbox stop
 
 Shut FreeBSD down before you turn the Mac off or disconnect the drive with the image. FreeBSD does not start by itself after you log in to macOS.
 
-Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdbox itself. Commands run as root, without a terminal, so full-screen programs such as `vi` do not work yet.
+Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdbox itself. Commands run as root, without a terminal. For full-screen programs such as `vi`, open a shell in a separate system, see below.
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdbox/machine.log`. To use the console, start the machine with `bin/bsdbox start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
@@ -123,6 +123,7 @@ A system is created from a `base.txz` archive. Its FreeBSD version must not be n
 
 ```sh
 bin/bsdbox import web base.txz
+bin/bsdbox -d web
 bin/bsdbox -d web freebsd-version
 bin/bsdbox -d web pkg install -y nginx
 bin/bsdbox list
@@ -130,10 +131,11 @@ bin/bsdbox stop web
 bin/bsdbox remove web
 ```
 
+- `bsdbox -d web` opens a shell. Full-screen programs, Ctrl-C and changes of the window size work in it. Type `exit` to leave. Closing the window ends the programs started in it.
 - A system starts with its first command, together with the services enabled in its `/etc/rc.conf`, and runs until `stop <name>` or until the machine stops.
 - The directory from `--share` is `/mnt/mac` in every system. `--forward` works too, because the network is shared. Two systems cannot use the same port.
 - `remove` deletes all files of the system, but not those in `/mnt/mac`.
 - FreeBSD 15.2 takes about 700 MB. A new disk image has about 2.1 GB of free space.
 - Do not treat a system as a safe place for programs you do not trust: they can change the shared directory and use the network.
 
-To test this, start the machine with `--share <directory>` and run `scripts/test-systems.sh <directory> base.txz`.
+To test this, start the machine with `--share <directory>` and run `scripts/test-systems.sh <directory> base.txz`. To test the shell, run `scripts/test-session.sh <name of a system>`; at the end, it shuts the machine down.

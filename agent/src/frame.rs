@@ -3,7 +3,7 @@
 pub const MAGIC: [u8; 2] = [0xb5, 0xdb];
 pub const HEADER: usize = 11;
 pub const MAX_PAYLOAD: usize = 65536;
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 /// How many bytes of a command's output may wait for the host.
 pub const WINDOW: usize = 65536;
 
@@ -15,6 +15,8 @@ pub mod kind {
     pub const PING: u8 = 0x05;
     pub const SHUTDOWN: u8 = 0x06;
     pub const CONNECT: u8 = 0x07;
+    pub const TERMINAL: u8 = 0x09;
+    pub const RESIZE: u8 = 0x0a;
     pub const HELLO: u8 = 0x11;
     pub const PONG: u8 = 0x12;
     pub const STDOUT: u8 = 0x13;

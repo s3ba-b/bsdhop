@@ -45,6 +45,8 @@ let usage = """
     Separate FreeBSD systems in the machine:
            bsdbox import <name> <base.txz>
                create a system from an archive
+           bsdbox -d <name>
+               open a shell in this system; to leave it, type: exit
            bsdbox -d <name> <command> [argument ...]
                run a command in this system
            bsdbox list
@@ -119,6 +121,8 @@ case "stop" where arguments.count == 1:
     CommandClient.ask(.shutdown)
 case "import" where arguments.count == 3:
     Systems.importArchive(arguments[2], name: arguments[1])
+case "-d" where arguments.count == 2:
+    Systems.openShell(name: arguments[1])
 case "-d" where arguments.count > 2:
     Systems.call(["run"] + arguments.dropFirst())
 case "list" where arguments.count == 1:

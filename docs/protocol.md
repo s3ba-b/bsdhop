@@ -20,6 +20,8 @@ The same frames are used in two places: on the serial port between macOS and the
 | 06 | shutdown | to agent, or from `bsdbox stop` to `bsdbox start` | Empty. The connection of `bsdbox stop` ends when the machine has stopped |
 | 07 | connect | to agent | TCP port in FreeBSD, 2 bytes, big-endian |
 | 08 | status | from `bsdbox status` to `bsdbox start` | Empty. The answer is `stdout` with text for people, then `exit` |
+| 09 | terminal | to agent | Rows and columns, 2 bytes each, big-endian; then the type of the terminal (`TERM`), the program and its arguments, each followed by a zero byte |
+| 0A | resize | to agent | New number of rows and columns, 2 bytes each, big-endian |
 | 11 | hello | from agent | Protocol version, 1 byte. Sent when the agent starts |
 | 12 | pong | from agent | Protocol version, 1 byte |
 | 13 | stdout | from agent | Output of the command |
@@ -28,7 +30,15 @@ The same frames are used in two places: on the serial port between macOS and the
 | 16 | failed | from agent | Exit code, 1 byte, then a message. The command did not start or was lost |
 | 18 | received | from agent | Size of the frame just read, 4 bytes. Not sent for ping |
 
-The protocol version is 2. Version 1 had no `connect`.
+The protocol version is 3. Version 2 had no `terminal` and `resize`, and version 1 had no `connect`.
+
+## Terminals
+
+`terminal` starts a command in a pseudo-terminal: a terminal made by software, which programs use like a real one. It uses the same frames as `exec`, with these differences:
+
+- `stdin` carries keys. Ctrl-C is the byte 03, and the terminal in FreeBSD turns it into a signal.
+- `stdout` carries everything the command prints. There is no `stderr`, because a terminal has only one output.
+- `signal` with SIGHUP, sent when the window is closed, ends the session and its programs.
 
 ## Connections
 

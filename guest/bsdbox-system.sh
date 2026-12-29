@@ -114,6 +114,11 @@ run)
     # sh gives the usual exit codes 126 and 127 for programs that cannot run.
     # shellcheck disable=SC2016
     exec jexec -l "$system" /bin/sh -c 'exec "$0" "$@"' "$@" ;;
+shell)
+    check_exists "$2"
+    is_running "$2" || locked start "$2" || exit 255
+    # su opens the login shell that the user has in this system.
+    exec jexec -l "$2" /usr/bin/su -l root ;;
 list)
     for directory in "$root"/*/; do
         [ -d "$directory" ] || { echo "no systems; add one with: bsdbox import <name> <base.txz>"; exit; }

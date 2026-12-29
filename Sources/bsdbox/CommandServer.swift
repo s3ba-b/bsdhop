@@ -62,7 +62,7 @@ private final class CommandConnection: AgentStream {
     private func passToAgent(_ frame: Frame) {
         var frame = frame
         switch frame.kind {
-        case .exec where id == nil:
+        case .exec where id == nil, .terminal where id == nil:
             guard agent.isReady else {
                 return reply(.failed("FreeBSD is still starting; try again in a moment"))
             }
@@ -76,7 +76,7 @@ private final class CommandConnection: AgentStream {
         case .shutdown:
             // The answer is the end of this process, which closes the connection.
             server.shutDown?()
-        case .stdin, .signal, .credit:
+        case .stdin, .signal, .credit, .resize:
             guard let id, agent.isOpen(id) else { return }
             frame.id = id
             agent.send(frame)

@@ -30,15 +30,25 @@ final class CommandClient: @unchecked Sendable {
         client.receive()
     }
 
-    static func run(_ words: [String]) -> Never {
-        let payload = words.flatMap { (word: String) -> [UInt8] in Array(word.utf8) + [0] }
+    /// Runs a command. With `inTerminal`, it gets a terminal in FreeBSD that
+    /// behaves like this terminal window.
+    static func run(_ words: [String], inTerminal: Bool = false) -> Never {
+        var payload = words.flatMap { (word: String) -> [UInt8] in Array(word.utf8) + [0] }
         guard payload.count <= Frame.maxExec else { fail("the command is too long") }
         guard let socket = CommandSocket.connect() else {
             fail("no machine is running; start one with: bsdbox start <disk-image.raw>")
         }
         let client = CommandClient(socket: socket)
-        client.send(Frame(kind: .exec, payload: payload))
-        client.forwardSignals()
+        if inTerminal {
+            let type = ProcessInfo.processInfo.environment["TERM"] ?? "xterm"
+            payload = Terminal.size + Array(type.utf8) + [0] + payload
+            client.send(Frame(kind: .terminal, payload: payload))
+            client.followWindow()
+            Terminal.enterRawMode()
+        } else {
+            client.send(Frame(kind: .exec, payload: payload))
+            client.forwardSignals()
+        }
         Thread.detachNewThread { client.forwardInput() }
         client.receive()
     }
@@ -49,6 +59,8 @@ final class CommandClient: @unchecked Sendable {
     }
 
     private static func report(_ message: String) {
+        // In raw mode, a new line would not start at the left edge.
+        Terminal.restore()
         FileHandle.standardError.write(Data("bsdbox: \(message)\n".utf8))
     }
 
@@ -73,14 +85,26 @@ final class CommandClient: @unchecked Sendable {
     /// Ctrl-C and similar go to the command. bsdbox ends when the command does.
     private func forwardSignals() {
         for number in [SIGINT, SIGTERM, SIGQUIT, SIGHUP] {
-            signal(number, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-            source.setEventHandler { [self] in
-                send(Frame(kind: .signal, payload: [UInt8(number)]))
-            }
-            source.resume()
-            signals.append(source)
+            on(number) { [self] in send(Frame(kind: .signal, payload: [UInt8(number)])) }
         }
+    }
+
+    /// In a terminal session, Ctrl-C is a key that goes to FreeBSD like any
+    /// other. Real signals, such as from a closed window, end only bsdbox, and
+    /// then `bsdbox start` ends the session.
+    private func followWindow() {
+        on(SIGWINCH) { [self] in send(Frame(kind: .resize, payload: Terminal.size)) }
+        for number in [SIGINT, SIGTERM, SIGQUIT, SIGHUP] {
+            on(number) { exit(128 + number) }
+        }
+    }
+
+    private func on(_ number: Int32, _ action: @escaping @Sendable () -> Void) {
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+        source.setEventHandler(handler: action)
+        source.resume()
+        signals.append(source)
     }
 
     private func forwardInput() {
