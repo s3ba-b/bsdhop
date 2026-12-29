@@ -73,7 +73,7 @@ Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command g
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `forward`, `import`, `export`, `clone`, `grow`, `snapshot`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`start`, `status`, `stop`, `forward`, `import`, `export`, `clone`, `copy`, `grow`, `snapshot`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Processors and memory
 
@@ -135,6 +135,21 @@ bin/bsdhop start --share ~/code --share ~/data images/freebsd.raw
 FreeBSD can change and delete everything in this directory, and the driver is experimental. Use a separate directory with copies of files, not your home directory. Turn FreeBSD off with `bsdhop stop`.
 
 To test sharing, run `scripts/test-share.sh ~/bsd-files`.
+
+## Copying files
+
+For a few files, you do not need a shared directory. A place in a system is `<name>:<path>`, or `:<path>` in the default one:
+
+```sh
+bin/bsdhop copy report.pdf test:
+bin/bsdhop copy test:/var/log/messages .
+bin/bsdhop copy -u root nginx.conf test:/usr/local/etc/nginx/
+```
+
+- A path in a system that does not start with `/` begins in the home directory.
+- If the target is an existing directory, the copy goes inside. An existing file is replaced, but an existing directory is not.
+- Directories are copied with everything in them.
+- If a copy is interrupted, the target stays as it was. The files that have arrived are beside it, in a directory named `.bsdhop-copy` with a random ending. You can delete it.
 
 ## Forwarding ports
 

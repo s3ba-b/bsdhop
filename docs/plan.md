@@ -179,7 +179,7 @@ Priority 2, convenience:
 | 18 | DONE. Several shared directories | both | M |
 | 19 | DONE. A setup script for `import` | Multipass | S |
 | 20 | DONE. A snapshot of the whole machine | Multipass | M |
-| 21 | Copying files without `--share` | Multipass | S |
+| 21 | DONE. Copying files without `--share` | Multipass | S |
 
 Priority 3, on request:
 
@@ -578,6 +578,17 @@ All steps were done on 2026-12-29.
 4. Test with `scripts/test-machine.sh`
 
 `VZVirtualMachine.saveMachineStateTo` can also save the memory of a running machine. It was not used: it needs macOS 14, and the saved memory works only with the same configuration of the machine.
+
+## Stage 21 in steps
+
+All steps were done on 2026-12-30.
+
+1. Add `bsdhop copy <from> <to>`, in which a place in a system is `<name>:<path>`, as in scp
+2. Run tar on both sides and connect them through an ordinary command, so neither the agent nor the scripts in FreeBSD change
+3. Put the copy in a temporary directory first, and rename it when it is complete. bsdhop deletes nothing after a failure, and says where the files are
+4. Test with `scripts/test-systems.sh`
+
+The name is `copy` and not `cp`, because `bsdhop cp a b` runs cp in FreeBSD.
 
 ## Building and signing
 

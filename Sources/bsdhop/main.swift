@@ -50,6 +50,9 @@ let usage = """
                save a stopped system in a file, which import accepts
            bsdhop clone <name> <new name>
                copy a stopped system
+           bsdhop copy [-u <user>] <from> <to>
+               copy a file or directory between macOS and a system; a place in
+               a system is <name>:<path>, or :<path> in the default one
            bsdhop list
                show the systems
            bsdhop set-default <name>
@@ -236,6 +239,10 @@ case "grow" where arguments.count == 2:
         exit(2)
     }
     DiskImage.grow(to: size)
+case "copy" where arguments.count == 3:
+    Copy.run(from: arguments[1], to: arguments[2], user: "")
+case "copy" where arguments.count == 5 && arguments[1] == "-u":
+    Copy.run(from: arguments[3], to: arguments[4], user: arguments[2])
 case "snapshot":
     Snapshots.run(Array(arguments.dropFirst()))
 case "clone" where arguments.count == 3:
@@ -252,7 +259,7 @@ case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "setup", "forward", "import", "export", "clone", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
+case "setup", "forward", "import", "export", "clone", "copy", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()

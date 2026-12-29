@@ -165,6 +165,43 @@ check "set-user" another "$(user id -un)"
 "$b" set-user test-a '../x' </dev/null 2>/dev/null
 check "wrong name of a user" "1 another" "$? $(user id -un)"
 
+# Copies without a shared directory.
+copies=$work/copies
+mkdir -p "$copies/tree/ż ó" "$copies/back"
+head -c 5000000 /dev/urandom >"$copies/big"
+printf '#!/bin/sh\necho runs\n' >"$copies/tree/ż ó/program"
+chmod 755 "$copies/tree/ż ó/program"
+ln -s program "$copies/tree/ż ó/link"
+echo x >"$copies/-dash"
+echo y >"$copies/@at"
+copy() { (cd "$copies" && "$b" copy "$@" </dev/null 2>"$work/err"); }
+copy big test-a:
+check "copy to FreeBSD" "0 $(shasum -a 256 <"$copies/big" | cut -d' ' -f1)" "$? $(user sha256 -q big)"
+check "the copy belongs to the user" another "$(user stat -f %Su big)"
+copy test-a:big back/new
+check "copy to macOS" "0 $(shasum <"$copies/big")" "$? $(shasum <"$copies/back/new")"
+copy tree test-a:
+check "copy of a directory" "0 runs" "$? $(user "tree/ż ó/link")"
+copy test-a:tree back
+check "a directory there and back" "0 " "$? $(diff -r "$copies/tree" "$copies/back/tree" 2>&1)"
+copy tree test-a:
+check "a directory is not replaced" "1 yes" "$? $(grep -q 'already exists' "$work/err" && echo yes)"
+copy ./-dash test-a:/tmp && copy ./@at test-a:/tmp/at
+check "unusual names" "0 x y" "$? $(user sh -c 'cat /tmp/-dash /tmp/at' | xargs)"
+copy big test-a:/etc/big
+check "no permission" "1 missing" "$? $(user sh -c 'cat /etc/big 2>/dev/null || echo missing')"
+copy -u root ./@at test-a:/etc/at
+check "copy as root" "0 root" "$? $(user stat -f %Su /etc/at)"
+copy big test-a:/missing/big
+check "missing directory in FreeBSD" "1 bsdhop: there is no directory /missing" "$? $(cat "$work/err")"
+copy test-a:big missing/big
+check "missing directory on macOS" 1 $?
+copy test-a:missing back
+check "missing file" "1 bsdhop: there is no missing" "$? $(cat "$work/err")"
+copy big back/other
+check "a place in a system is needed" 1 $?
+check "no unfinished copies" "big 0" "$(ls -A "$copies/back" | grep -c bsdhop-copy | sed 's/^/big /')"
+
 # Commands run in the current directory, if it is shared.
 mkdir "$mac/a b ż"
 shared=/mnt/mac/$(basename "$mac")

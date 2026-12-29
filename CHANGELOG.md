@@ -10,6 +10,7 @@ Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](
 - Several shared directories: `--share` can be repeated.
 - A script that prepares a new system: `import --setup`.
 - Snapshots of the whole machine: `snapshot create`, `list`, `restore` and `remove`.
+- Copying files between macOS and a system without a shared directory: `copy`.
 
 ## 0.2.0
 

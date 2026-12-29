@@ -45,6 +45,11 @@ enum Systems {
         CommandClient.run([program, "run", name, user, directory] + words, inTerminal: inTerminal)
     }
 
+    /// Runs a sh script with plain data, starting in the home directory.
+    static func runScript(_ script: String, _ arguments: [String], name: String, user: String) -> Never {
+        call(["run", name, user, "", "/bin/sh", "-c", script, "bsdhop"] + arguments)
+    }
+
     static func openShell(name: String, user: String) -> Never {
         openShell([program, "shell", name, user, directory])
     }
