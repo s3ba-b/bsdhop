@@ -42,6 +42,14 @@ head -c 20000000 /dev/urandom >"$work/data"
 sum=$(shasum -a 256 <"$work/data" | cut -d' ' -f1)
 check "20 MB of input" "$sum" "$("$b" sha256 -q <"$work/data")"
 check "20 MB there and back" "$sum" "$("$b" cat <"$work/data" | shasum -a 256 | cut -d' ' -f1)"
+# The kernel refuses to load a driver it already has, and reports it on its consoles.
+"$b" sh -c 'i=0; while [ $i -lt 100 ]; do
+    kldload /boot/kernel/virtio.ko; sleep 0.02; i=$((i+1)); done' </dev/null 2>/dev/null &
+messages=$!
+sleep 0.5
+check "kernel messages stay out of the data" "$sum" \
+    "$("$b" cat <"$work/data" | shasum -a 256 | cut -d' ' -f1)"
+wait $messages
 check "command that ignores its input" 0 "$("$b" true <"$work/data"; echo $?)"
 
 for i in 1 2 3 4 5 6 7 8; do

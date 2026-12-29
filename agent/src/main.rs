@@ -1,7 +1,7 @@
 //! The bsdbox agent. It runs in FreeBSD and answers the macOS host over the
 //! second virtio serial port.
 //!
-//! It runs commands for the host. The protocol is described in docs/protocol.md.
+//! It runs commands and opens connections for the host. The protocol is described in docs/protocol.md.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -21,9 +21,10 @@ const SPEED: libc::speed_t = 115_200;
 
 /// Turns off the kernel's debugger shortcuts on console ports.
 ///
-/// FreeBSD-CURRENT treats every virtio port as a console. The bytes CR ~ Ctrl-B,
-/// CR ~ Ctrl-P and CR ~ Ctrl-R in the input then stop, crash or restart the
-/// whole system, and any file sent to a command may contain them.
+/// If the port is a console, the bytes CR ~ Ctrl-B, CR ~ Ctrl-P and CR ~ Ctrl-R
+/// in the input stop, crash or restart the whole system, and any file sent to a
+/// command may contain them. `bsdbox start` does not make this port a console,
+/// so this is only a second line of defence.
 #[cfg(target_os = "freebsd")]
 fn disable_debugger_shortcuts() -> io::Result<()> {
     let off: libc::c_int = 0;

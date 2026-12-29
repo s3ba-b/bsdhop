@@ -1,11 +1,13 @@
-//! Runs commands for the host and passes their input and output.
+//! Runs commands and opens connections for the host, and passes their data.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
 use std::os::unix::ffi::OsStringExt;
+use std::os::fd::AsRawFd;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -17,11 +19,37 @@ const PATH: &str = "/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 type Running = Arc<Mutex<HashMap<u32, Handle>>>;
 
-/// What the session needs to reach a running command.
+/// What the session needs to reach a running command or an open connection.
 struct Handle {
-    process_group: libc::pid_t,
+    target: Target,
     input: Sender<Vec<u8>>,
     credit: Arc<Credit>,
+}
+
+enum Target {
+    ProcessGroup(libc::pid_t),
+    /// None until the connection is made.
+    Connection(Option<TcpStream>),
+}
+
+/// The sending direction of a connection. Dropping it tells the server that no
+/// more data will come, and the other direction stays open.
+struct SendHalf(TcpStream);
+
+impl Write for SendHalf {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.write(data)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl Drop for SendHalf {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(Shutdown::Write);
+    }
 }
 
 /// Counts how many bytes of output may still be sent to the host.
@@ -79,6 +107,7 @@ pub fn serve(
             send(&output, kind::RECEIVED, 0, &size.to_be_bytes())?;
             match frame.kind {
                 kind::EXEC => start(frame, &output, &running)?,
+                kind::CONNECT => connect(frame, &output, &running),
                 kind::SHUTDOWN => shut_down()?,
                 _ => pass_on(frame, &running),
             }
@@ -86,22 +115,51 @@ pub fn serve(
     }
 }
 
-/// Handles a frame for a command that is already running.
+/// Handles a frame for a command or connection that already exists.
 fn pass_on(frame: Frame, running: &Running) {
-    let running = running.lock().unwrap();
-    // The command may have just ended.
+    let mut running = running.lock().unwrap();
+    // It may have just ended.
     let Some(handle) = running.get(&frame.id) else { return };
     match frame.kind {
         kind::STDIN => drop(handle.input.send(frame.payload)),
         kind::CREDIT => handle.credit.add(number(&frame.payload, 0).unwrap_or(0) as usize),
-        kind::SIGNAL => {
-            if let Some(&signal) = frame.payload.first() {
-                // SAFETY: killpg has no memory effects. The process is not
-                // reaped before it leaves `running`, so the id is still its own.
-                unsafe { libc::killpg(handle.process_group, signal.into()) };
+        kind::SIGNAL => match &handle.target {
+            Target::ProcessGroup(group) => {
+                if let Some(&signal) = frame.payload.first() {
+                    // SAFETY: killpg has no memory effects. The process is not
+                    // reaped before it leaves `running`, so the id is still its own.
+                    unsafe { libc::killpg(*group, signal.into()) };
+                }
             }
-        }
+            Target::Connection(stream) => {
+                if let Some(stream) = stream {
+                    reset_on_close(stream);
+                    let _ = stream.shutdown(Shutdown::Both);
+                }
+                // The receiving thread may be waiting for credit. Wake it, so that
+                // it sees the end and the connection is really closed.
+                handle.credit.add(1);
+                // This also ends the input, even if the connection is not made yet.
+                running.remove(&frame.id);
+            }
+        },
         _ => {}
+    }
+}
+
+/// Makes closing the connection tell the server at once. A normal close does not
+/// reach a server that is waiting for room to send more data.
+fn reset_on_close(stream: &TcpStream) {
+    let option = libc::linger { l_onoff: 1, l_linger: 0 };
+    // SAFETY: the pointer and size describe `option`, which outlives the call.
+    unsafe {
+        libc::setsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_LINGER,
+            (&raw const option).cast(),
+            size_of_val(&option) as libc::socklen_t,
+        );
     }
 }
 
@@ -117,18 +175,11 @@ fn start(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
         }
     };
 
-    let credit = Arc::new(Credit { available: Mutex::new(WINDOW), changed: Condvar::new() });
-    let (sender, receiver) = channel();
-    let handle = Handle {
-        process_group: child.id() as libc::pid_t,
-        input: sender,
-        credit: credit.clone(),
-    };
-    running.lock().unwrap().insert(id, handle);
+    let (receiver, credit) = register(id, Target::ProcessGroup(child.id() as libc::pid_t), running);
 
     let stdin = child.stdin.take().unwrap();
     let to_host = output.clone();
-    thread::spawn(move || feed(stdin, receiver, id, &to_host));
+    thread::spawn(move || feed(stdin, &receiver, id, &to_host));
 
     let stdout = forward(child.stdout.take().unwrap(), kind::STDOUT, id, output, &credit);
     let stderr = forward(child.stderr.take().unwrap(), kind::STDERR, id, output, &credit);
@@ -142,6 +193,56 @@ fn start(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
         let _ = send(&output, kind::EXIT, id, &[code]);
     });
     Ok(())
+}
+
+fn register(id: u32, target: Target, running: &Running) -> (Receiver<Vec<u8>>, Arc<Credit>) {
+    let credit = Arc::new(Credit { available: Mutex::new(WINDOW), changed: Condvar::new() });
+    let (input, receiver) = channel();
+    running.lock().unwrap().insert(id, Handle { target, input, credit: credit.clone() });
+    (receiver, credit)
+}
+
+/// Connects to a server in FreeBSD and passes data in both directions.
+fn connect(frame: Frame, output: &Output, running: &Running) {
+    let id = frame.id;
+    let &[high, low] = frame.payload.as_slice() else { return };
+    let port = u16::from_be_bytes([high, low]);
+    // Data may follow before the connection is made, so it needs a place now.
+    let (receiver, credit) = register(id, Target::Connection(None), running);
+    let (output, running) = (output.clone(), running.clone());
+
+    thread::spawn(move || {
+        let addresses =
+            [SocketAddr::from((Ipv4Addr::LOCALHOST, port)), (Ipv6Addr::LOCALHOST, port).into()];
+        let halves = TcpStream::connect(&addresses[..]).and_then(|stream| {
+            stream.set_nodelay(true)?;
+            Ok((SendHalf(stream.try_clone()?), stream.try_clone()?, stream))
+        });
+        let (sending, receiving, stream) = match halves {
+            Ok(halves) => halves,
+            Err(error) => {
+                running.lock().unwrap().remove(&id);
+                let mut payload = vec![1];
+                payload.extend(error.to_string().bytes());
+                let _ = send(&output, kind::FAILED, id, &payload);
+                return;
+            }
+        };
+        match running.lock().unwrap().get_mut(&id) {
+            Some(handle) => handle.target = Target::Connection(Some(stream)),
+            // The host has given up in the meantime.
+            None => return,
+        }
+
+        let to_host = output.clone();
+        let sender = thread::spawn(move || feed(sending, &receiver, id, &to_host));
+        let _ = forward(receiving, kind::STDOUT, id, &output, &credit).join();
+        // An empty frame: the server sends nothing more, but may still receive.
+        let _ = send(&output, kind::STDOUT, id, &[]);
+        let _ = sender.join();
+        running.lock().unwrap().remove(&id);
+        let _ = send(&output, kind::EXIT, id, &[0]);
+    });
 }
 
 fn spawn(payload: &[u8]) -> Result<Child, (String, io::Error)> {
@@ -168,17 +269,17 @@ fn spawn(payload: &[u8]) -> Result<Child, (String, io::Error)> {
         .map_err(|error| (program.to_string_lossy().into_owned(), error))
 }
 
-/// Writes the host's input to the command and reports how much was consumed.
-fn feed(stdin: ChildStdin, receiver: Receiver<Vec<u8>>, id: u32, output: &Output) {
-    let mut stdin = Some(stdin);
+/// Writes the host's input to `target` and reports how much was consumed.
+/// Drops `target` at the end of the input, which closes it.
+fn feed(target: impl Write, receiver: &Receiver<Vec<u8>>, id: u32, output: &Output) {
+    let mut target = Some(target);
     for data in receiver {
         if data.is_empty() {
-            stdin = None;
-            continue;
+            return;
         }
-        // A command may stop reading its input. The rest is then dropped.
-        if stdin.as_mut().is_some_and(|stdin| stdin.write_all(&data).is_err()) {
-            stdin = None;
+        // The other side may stop reading its input. The rest is then dropped.
+        if target.as_mut().is_some_and(|target| target.write_all(&data).is_err()) {
+            target = None;
         }
         if send(output, kind::CREDIT, id, &(data.len() as u32).to_be_bytes()).is_err() {
             return;
@@ -313,6 +414,55 @@ mod tests {
         while host.next().kind != kind::STDOUT {}
         host.send(kind::SIGNAL, 1, &[libc::SIGTERM as u8]);
         assert_eq!(host.finish(1).2.payload, [128 + libc::SIGTERM as u8]);
+    }
+
+    /// Starts a server for one connection and returns its port.
+    fn server(handler: impl FnOnce(TcpStream) + Send + 'static) -> [u8; 2] {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || handler(listener.accept().unwrap().0));
+        port.to_be_bytes()
+    }
+
+    #[test]
+    fn connection_answers_after_the_end_of_input() {
+        let port = server(|mut stream| {
+            let mut data = Vec::new();
+            stream.read_to_end(&mut data).unwrap();
+            data.reverse();
+            stream.write_all(&data).unwrap();
+        });
+        let mut host = Host::new();
+        host.send(kind::CONNECT, 1, &port);
+        host.send(kind::STDIN, 1, b"abc");
+        host.send(kind::STDIN, 1, b"");
+        let (out, _, last) = host.finish(1);
+        assert_eq!((out.as_slice(), last.kind), (&b"cba"[..], kind::EXIT));
+    }
+
+    #[test]
+    fn connection_can_be_cancelled() {
+        let (sender, closed) = channel();
+        let port = server(move |mut stream| {
+            stream.write_all(b"hi").unwrap();
+            let _ = stream.read(&mut [0]);
+            sender.send(()).unwrap();
+        });
+        let mut host = Host::new();
+        host.send(kind::CONNECT, 1, &port);
+        while host.next().kind != kind::STDOUT {}
+        host.send(kind::SIGNAL, 1, &[1]);
+        closed.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn reports_a_port_without_a_server() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let mut host = Host::new();
+        host.send(kind::CONNECT, 1, &port.to_be_bytes());
+        assert_eq!(host.finish(1).2.kind, kind::FAILED);
     }
 
     #[test]

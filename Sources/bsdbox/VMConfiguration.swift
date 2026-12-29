@@ -31,14 +31,19 @@ func makeConfiguration(
     network.attachment = VZNATNetworkDeviceAttachment()
     config.networkDevices = [network]
 
-    // The order matters: FreeBSD names the ports /dev/ttyV0.0 and /dev/ttyV1.0.
-    config.serialPorts = [console, agent].map { port in
-        let serial = VZVirtioConsoleDeviceSerialPortConfiguration()
-        serial.attachment = VZFileHandleSerialPortAttachment(
+    // FreeBSD names the ports in this order: /dev/ttyV0.0 and /dev/ttyV1.0.
+    // Only the first one is a console. On a console, the kernel would write its
+    // messages into the middle of the agent's data.
+    config.consoleDevices = [(console, true), (agent, false)].map { port, isConsole in
+        let configuration = VZVirtioConsolePortConfiguration()
+        configuration.isConsole = isConsole
+        configuration.attachment = VZFileHandleSerialPortAttachment(
             fileHandleForReading: port.input,
             fileHandleForWriting: port.output
         )
-        return serial
+        let device = VZVirtioConsoleDeviceConfiguration()
+        device.ports[0] = configuration
+        return device
     }
 
     // The boot loader needs a display, even though nothing shows it.

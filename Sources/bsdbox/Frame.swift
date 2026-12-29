@@ -9,6 +9,7 @@ struct Frame: Sendable {
         case credit = 0x04
         case ping = 0x05
         case shutdown = 0x06
+        case connect = 0x07
         case hello = 0x11
         case pong = 0x12
         case stdout = 0x13
@@ -23,7 +24,7 @@ struct Frame: Sendable {
     static let maxPayload = 65536
     /// An exec frame has to fit in the input buffer of the serial port.
     static let maxExec = 16384
-    static let version: UInt8 = 1
+    static let version: UInt8 = 2
     /// How many bytes of a command's input or output may be waiting.
     static let window = 65536
 

@@ -29,8 +29,10 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
 }
 
 let usage = """
-    usage: bsdbox start [--share <directory>] <disk-image.raw>
+    usage: bsdbox start [--share <directory>] [--forward <port>[:<port>]]... <disk-image.raw>
                start FreeBSD in this terminal window
+               --share    show a macOS directory in FreeBSD as /mnt/mac
+               --forward  pass connections from a port on macOS to a port in FreeBSD
            bsdbox [--] <command> [argument ...]
                run a command in the started FreeBSD
            bsdbox --ping <disk-image.raw>
@@ -45,20 +47,33 @@ func failWithUsage() -> Never {
 var arguments = Array(CommandLine.arguments.dropFirst())
 guard !arguments.isEmpty else { failWithUsage() }
 var share: URL?
+var forwardedPorts: [PortPair] = []
 var pingOnly = false
 switch arguments.first {
 case "-h", "--help":
     print(usage)
     exit(0)
 case "start":
-    if arguments.count > 2, arguments[1] == "--share" {
-        share = URL(fileURLWithPath: arguments[2], isDirectory: true)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: arguments[2], isDirectory: &isDirectory),
-              isDirectory.boolValue
-        else {
-            log("there is no directory \(arguments[2])")
-            exit(1)
+    while arguments.count > 3, arguments[1].hasPrefix("--") {
+        let value = arguments[2]
+        switch arguments[1] {
+        case "--share":
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: value, isDirectory: &isDirectory),
+                  isDirectory.boolValue
+            else {
+                log("there is no directory \(value)")
+                exit(1)
+            }
+            share = URL(fileURLWithPath: value, isDirectory: true)
+        case "--forward":
+            guard let pair = PortPair(value) else {
+                log("--forward needs a port, such as 8080, or two, such as 8080:80")
+                exit(2)
+            }
+            forwardedPorts.append(pair)
+        default:
+            failWithUsage()
         }
         arguments.removeSubrange(1...2)
     }
@@ -97,6 +112,7 @@ do {
 }
 
 var server: CommandServer?
+var forwarders: [PortForwarder] = []
 if !pingOnly {
     if let other = CommandSocket.connect() {
         close(other)
@@ -108,6 +124,14 @@ if !pingOnly {
     } catch {
         log("cannot open the socket for commands: \(error)")
         exit(1)
+    }
+    for ports in forwardedPorts {
+        do {
+            forwarders.append(try PortForwarder(agent: agent, ports: ports))
+        } catch {
+            log("cannot use port \(ports.mac) on macOS: \(error.localizedDescription)")
+            exit(1)
+        }
     }
 }
 

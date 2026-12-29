@@ -6,7 +6,7 @@ This is a learning project, not a replacement for existing tools.
 
 ## Status
 
-Stages 1 to 4 of 7 are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, and it can use a directory from macOS. Port forwarding and a background process are still missing.
+Stages 1 to 5 of 7 are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, it can use a directory from macOS, and macOS can reach its servers through localhost. A background process is still missing.
 
 The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/plan.md).
 
@@ -85,3 +85,20 @@ bin/bsdbox start --share ~/bsd-files images/freebsd.raw
 FreeBSD can change and delete everything in this directory, and the driver is experimental. Use a separate directory with copies of files, not your home directory. Turn FreeBSD off with `shutdown -p now`.
 
 To test sharing, run `scripts/test-share.sh ~/bsd-files`.
+
+## Forwarding ports
+
+`--forward 8080` passes connections from port 8080 on macOS to port 8080 in FreeBSD. `--forward 8080:80` leads to port 80 instead. The option can be repeated:
+
+```sh
+bin/bsdbox start --forward 8080 --forward 8022:22 images/freebsd.raw
+```
+
+A server in FreeBSD may listen on 127.0.0.1. On macOS the port is open only to this Mac, not to other computers. To try it, start a server for one request, and then open it from another window:
+
+```sh
+bin/bsdbox sh -c 'printf "HTTP/1.0 200 OK\r\n\r\nhello from FreeBSD\n" | nc -N -l 127.0.0.1 8080'
+curl localhost:8080
+```
+
+To test forwarding, see the first lines of `scripts/test-forward.sh`.

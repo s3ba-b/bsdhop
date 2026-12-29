@@ -1,5 +1,13 @@
 import Foundation
 
+/// A command or connection that receives frames from the agent.
+@MainActor
+protocol AgentStream: AnyObject {
+    func received(_ frame: Frame)
+    /// The agent has started again and lost this stream.
+    func agentRestarted()
+}
+
 /// Talks to the agent in FreeBSD over the second serial port.
 @MainActor
 final class AgentClient {
@@ -8,10 +16,8 @@ final class AgentClient {
     let machineOutput: FileHandle
 
     private(set) var isReady = false
-    /// Called with every frame that belongs to a command.
-    var onFrame: (@MainActor (Frame) -> Void)?
-    /// Called when the agent has started again and forgotten its commands.
-    var onRestart: (@MainActor () -> Void)?
+    private var streams: [UInt32: any AgentStream] = [:]
+    private var lastID: UInt32 = 0
 
     /// FreeBSD drops input when its buffer is full, so only this many bytes
     /// may be on the way to the agent. The buffer holds 23040 bytes.
@@ -51,6 +57,21 @@ final class AgentClient {
         return isReady
     }
 
+    /// Registers a stream and returns its id. It is removed after `exit` or `failed`.
+    func open(_ stream: any AgentStream) -> UInt32 {
+        lastID &+= 1
+        streams[lastID] = stream
+        return lastID
+    }
+
+    func isOpen(_ id: UInt32) -> Bool { streams[id] != nil }
+
+    /// Tells the command or connection that nobody uses it any more.
+    func cancel(_ id: UInt32) {
+        guard streams.removeValue(forKey: id) != nil else { return }
+        send(Frame(kind: .signal, id: id, payload: [UInt8(SIGHUP)]))
+    }
+
     /// Sends a frame, or queues it until the agent has read the earlier ones.
     func send(_ frame: Frame) {
         queue.append(frame)
@@ -86,14 +107,30 @@ final class AgentClient {
             if frame.kind == .hello, isReady {
                 inFlight = 0
                 queue.removeAll()
-                onRestart?()
+                let lost = streams.values
+                streams.removeAll()
+                for stream in lost { stream.agentRestarted() }
             }
             isReady = true
         case .received:
             inFlight = max(0, inFlight - frame.number)
             flush()
         default:
-            onFrame?(frame)
+            pass(frame)
         }
+    }
+
+    private func pass(_ frame: Frame) {
+        guard let stream = streams[frame.id] else {
+            // Nobody reads this output any more. Let the command write it and end.
+            if frame.kind == .stdout || frame.kind == .stderr {
+                send(.credit(frame.payload.count, id: frame.id))
+            }
+            return
+        }
+        if frame.kind == .exit || frame.kind == .failed {
+            streams.removeValue(forKey: frame.id)
+        }
+        stream.received(frame)
     }
 }

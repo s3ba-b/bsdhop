@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–4 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, and a macOS directory is visible in it under /mnt/mac; stage 5 is next
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–5 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, and `curl localhost:8080` on macOS reaches a server in FreeBSD; stage 6 is next
 
 ## Goal
 
@@ -50,6 +50,7 @@ Write a macOS program that runs FreeBSD in a lightweight virtual machine and let
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
 | Where commands find the machine (until stage 6) | `bsdbox start` runs the machine in its own terminal window; commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
 | File sharing | virtiofs, with a driver built from code under review and our own fix (decided 2026-12-29) | Tested on this Mac and fast. NFS needs administrator rights and changes in macOS, and was not tested |
+| Port forwarding | Through the agent, over the serial port (decided 2026-12-29) | Reaches servers that listen only on 127.0.0.1 in FreeBSD, and needs neither an IP address nor macOS network permissions. It is slower than TCP to the machine (stage 5) |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
 | Language of the FreeBSD agent | Rust (decided 2026-12-29) | The compiler catches many memory errors. The agent is built on macOS for the target aarch64-unknown-freebsd |
 
@@ -139,7 +140,7 @@ The order is recommended, but not every stage needs the previous one. Example: N
 - Build the virtiofs driver from reviews D46295 and D46296 plus the fix D55047. Two people confirmed that it works on FreeBSD arm64 in Virtualization.framework: a tester on 2026-07-19 (reading and writing in both directions) and the author of PR 2607 (directories in Podman on a Mac M1). The author considered the code ready on 2026-07-20, but reviews D46295 and D46296 still have the status "Needs Review".
 - Use NFS: the client is in the GENERIC kernel, and macOS is the server. Not tested. I did not confirm in sources that the NFS server works in macOS 27.
 
-**Stage 5:** the VZNATNetworkDeviceAttachment class has no port forwarding settings, so forwarding has to be written. A possible approach: a macOS program listens on localhost and connects over TCP to the machine's IP address, which the agent supplies (an inference, not tested). macOS may then require "Local Network" permission; MacVisor needs it for SSH when its agent is not running. Temporary approach: `ssh -L`. Custom networks through vmnet require the com.apple.vm.networking entitlement, which Apple grants on request.
+**Stage 5:** the VZNATNetworkDeviceAttachment class has no port forwarding settings, so forwarding has to be written. There are two ways: through the agent, or over TCP to the machine's IP address. Both were measured, and the first was chosen (see "Stage 5 in steps"). Custom networks through vmnet require the com.apple.vm.networking entitlement, which Apple grants on request.
 
 **Stage 7:** distributions in WSL 2 run in one machine and share a kernel. A jail works similarly. Limitation: the FreeBSD version in the jail cannot be newer than the version in the machine. This stage does not cover an ordinary Linux distribution from a .tar.
 
@@ -193,7 +194,7 @@ Two problems found on the way:
 | Problem | Cause | Solution |
 | --- | --- | --- |
 | Input larger than the buffer was partly lost, and the connection stopped | FreeBSD drops input when the buffer of the port is full. The buffer has 1920 bytes by default and at most 23040 (at 115200 baud) | The agent sets 115200 baud, and macOS keeps at most 16384 bytes on the way |
-| FreeBSD restarted or froze while receiving random data | FreeBSD-CURRENT treats every virtio port as a console and looks for debugger shortcuts in the input: CR ~ followed by Ctrl-B, Ctrl-P or Ctrl-R | The agent sets `debug.kdb.alt_break_to_debugger=0` before it opens the port |
+| FreeBSD restarted or froze while receiving random data | The port was marked as a console, and there FreeBSD-CURRENT looks for debugger shortcuts in the input: CR ~ followed by Ctrl-B, Ctrl-P or Ctrl-R | The agent sets `debug.kdb.alt_break_to_debugger=0` before it opens the port. Since stage 5 the port is not a console either |
 
 Limits of this stage:
 
@@ -226,6 +227,33 @@ Limits of this stage:
 - The modules work only with the kernel they were built for. The service checks this and refuses others. After changing the FreeBSD version, the commit in `scripts/build-virtiofs.sh` has to be changed and the modules built again.
 - FreeBSD commands run as root, but on macOS the files belong to the user who started bsdbox. FreeBSD can change and delete everything in the shared directory that this user can.
 - Turn FreeBSD off with `shutdown`. `halt`, `reboot` and `poweroff` skip the services, so they may hang (an inference, not tested).
+
+## Stage 5 in steps
+
+All steps were done on 2026-12-29.
+
+1. Measure both ways of reaching a server in FreeBSD (table below) and choose
+2. Add TCP connections to the protocol and the agent: [protocol.md](protocol.md), section Connections
+3. Add `bsdbox start --forward <port>[:<port>]`, which listens on 127.0.0.1 and ::1 in macOS
+4. Test with `scripts/test-forward.sh`: 12 checks, all passed in the last 5 runs. They include 50 MB in each direction, 30 connections at once, a client that stalls or leaves, and a port without a server
+
+| Measured with 200 MB, 3 runs | Through the agent | TCP to the machine's address |
+| --- | --- | --- |
+| Speed | 38–59 MB/s | 542–862 MB/s |
+| Server that listens only on 127.0.0.1 in FreeBSD | works | connection refused |
+
+Problems found on the way:
+
+| Problem | Cause | Solution |
+| --- | --- | --- |
+| A server did not notice that its client had left in the middle of a download | The agent waited for permission to send more, and a normal close does not reach a server that waits for buffer space | The agent stops waiting and resets the connection |
+| Data of commands was sometimes changed without any error, mostly in the first minute after boot. This problem existed since stage 3 | macOS marked the agent's port as a console, so the kernel wrote its messages into the middle of the data | The port is now an ordinary one (`isConsole = false`). `scripts/test-commands.sh` checks this while the kernel prints messages: 2 of 2 runs failed before the change, 4 of 4 passed after it |
+
+Limits of this stage:
+
+- TCP only, no UDP. Ports are chosen when the machine starts.
+- Connections and commands share one serial port, so a large download slows commands down. During a 50 MB download, `bsdbox true` took at most 26 ms.
+- The protocol has no checksums.
 
 ## Building and signing
 
@@ -264,7 +292,6 @@ Tested on this Mac:
 
 ## To be verified
 
-- Whether port forwarding over TCP to the machine's address works: not tested.
 - How much space the jail from stage 7 will take. The base.txz file for 15.2 alone is 156 MB before extraction.
 
 ## Licenses
