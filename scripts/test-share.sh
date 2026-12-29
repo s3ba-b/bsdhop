@@ -1,6 +1,6 @@
 #!/bin/bash
-# Test the directory shared with FreeBSD. Start the machine first, in another
-# terminal window: bin/bsdbox start --share <directory> images/freebsd.raw
+# Test the directory shared with FreeBSD. Start the machine first:
+# bin/bsdbox start --share <directory> images/freebsd.raw
 # The tests work in a new subdirectory and remove it at the end.
 root=$(cd "$(dirname "$0")/.." && pwd)
 b=$root/bin/bsdbox

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test port forwarding. Start the machine first, in another terminal window:
+# Test port forwarding. Start the machine first:
 # bin/bsdbox start --forward 18007:7 --forward 18079:79 --forward 18080:80 \
 #     --forward 18081 images/freebsd.raw
 root=$(cd "$(dirname "$0")/.." && pwd)

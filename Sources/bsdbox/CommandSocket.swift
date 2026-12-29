@@ -12,12 +12,22 @@ enum CommandSocket {
         withSocket { Darwin.connect($0, $1, $2) }
     }
 
-    /// Creates the socket. Only the current user can open its directory.
-    static func listen() throws -> Int32 {
+    /// Only the current user can open the directory.
+    static func createDirectory() throws {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
         guard chmod(directory.path, 0o700) == 0 else { throw currentError() }
+    }
+
+    /// Creates the socket. Fails with EWOULDBLOCK if another machine is running.
+    static func listen() throws -> Int32 {
+        try createDirectory()
+        // The lock lasts as long as this process, so two machines cannot start
+        // at the same moment. The descriptor stays open on purpose.
+        let lock = open(
+            directory.appendingPathComponent("bsdbox.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw currentError() }
         unlink(path)
         guard let descriptor = withSocket({ Darwin.bind($0, $1, $2) }) else { throw currentError() }
         guard Darwin.listen(descriptor, 16) == 0 else { throw currentError() }

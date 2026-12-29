@@ -6,7 +6,9 @@ let escapeByte: UInt8 = 0x1d
 
 @MainActor
 func log(_ message: String) {
-    FileHandle.standardError.write(Data("bsdbox: \(message)\r\n".utf8))
+    let line = "bsdbox: \(message)\r\n"
+    Background.write(line, to: STDERR_FILENO)
+    Background.report(line)
 }
 
 @MainActor
@@ -29,10 +31,16 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
 }
 
 let usage = """
-    usage: bsdbox start [--share <directory>] [--forward <port>[:<port>]]... <disk-image.raw>
-               start FreeBSD in this terminal window
+    usage: bsdbox start [option ...] <disk-image.raw>
+               start FreeBSD in the background
                --share    show a macOS directory in FreeBSD as /mnt/mac
-               --forward  pass connections from a port on macOS to a port in FreeBSD
+               --forward  pass connections from a port on macOS to a port in FreeBSD;
+                          <port> or <macOS port>:<FreeBSD port>, can be repeated
+               --console  stay in this terminal window and show the FreeBSD console
+           bsdbox status
+               show whether the machine is running
+           bsdbox stop
+               shut FreeBSD down
            bsdbox [--] <command> [argument ...]
                run a command in the started FreeBSD
            bsdbox --ping <disk-image.raw>
@@ -49,12 +57,21 @@ guard !arguments.isEmpty else { failWithUsage() }
 var share: URL?
 var forwardedPorts: [PortPair] = []
 var pingOnly = false
+var inBackground = false
+var withConsole = false
 switch arguments.first {
 case "-h", "--help":
     print(usage)
     exit(0)
 case "start":
-    while arguments.count > 3, arguments[1].hasPrefix("--") {
+    let original = arguments
+    while arguments.count > 2, arguments[1].hasPrefix("--") {
+        if arguments[1] == "--console" || arguments[1] == Background.option {
+            if arguments[1] == "--console" { withConsole = true } else { inBackground = true }
+            arguments.remove(at: 1)
+            continue
+        }
+        guard arguments.count > 3 else { failWithUsage() }
         let value = arguments[2]
         switch arguments[1] {
         case "--share":
@@ -77,6 +94,16 @@ case "start":
         }
         arguments.removeSubrange(1...2)
     }
+    guard arguments.count == 2, !arguments[1].hasPrefix("-") else { failWithUsage() }
+    if inBackground {
+        Background.beginReporting()
+    } else if !withConsole {
+        Background.launch(original)
+    }
+case "status" where arguments.count == 1:
+    CommandClient.ask(.status)
+case "stop" where arguments.count == 1:
+    CommandClient.ask(.shutdown)
 case "--ping":
     pingOnly = true
 case "--" where arguments.count > 1:
@@ -114,13 +141,11 @@ do {
 var server: CommandServer?
 var forwarders: [PortForwarder] = []
 if !pingOnly {
-    if let other = CommandSocket.connect() {
-        close(other)
-        log("a machine is already running in another terminal window")
-        exit(1)
-    }
     do {
         server = try CommandServer(agent: agent)
+    } catch let error as POSIXError where error.code == .EWOULDBLOCK {
+        log("a machine is already running; see: bsdbox status")
+        exit(1)
     } catch {
         log("cannot open the socket for commands: \(error)")
         exit(1)
@@ -149,14 +174,21 @@ func stopMachine() {
     }
 }
 
+var isShuttingDown = false
+
 /// Asks the agent to shut FreeBSD down, and stops the machine by force if that
-/// takes more than 30 seconds. `VZVirtualMachine.requestStop()` is not used,
+/// takes more than 2 minutes. FreeBSD itself gives its services 90 seconds. `VZVirtualMachine.requestStop()` is not used,
 /// because FreeBSD did not react to it (see stage 2 in docs/plan.md).
 @MainActor
 func shutDownMachine() {
-    agent.send(Frame(kind: .shutdown))
+    guard !isShuttingDown else { return }
+    isShuttingDown = true
     Task { @MainActor in
-        try? await Task.sleep(for: .seconds(30))
+        // While FreeBSD is starting, nobody would read the request.
+        if await agent.waitUntilReady(timeout: .seconds(60)) {
+            agent.send(Frame(kind: .shutdown))
+            try? await Task.sleep(for: .seconds(120))
+        }
         log("the machine did not shut down in time; stopping it")
         stopMachine()
     }
@@ -177,17 +209,46 @@ func ping() async {
     shutDownMachine()
 }
 
-/// Connects the terminal with the FreeBSD console and accepts commands.
+/// Accepts commands and, with --console, connects the terminal with FreeBSD.
 @MainActor
 func start() async {
-    log("machine started; press Ctrl-] to stop it")
-    Terminal.enterRawMode()
-    input.resume()
-    if await agent.waitUntilReady(timeout: .seconds(60)) {
+    if withConsole {
+        log("machine started; press Ctrl-] to stop it")
+        Terminal.enterRawMode()
+        input.resume()
+    } else {
+        log("starting FreeBSD")
+    }
+    let isReady = await agent.waitUntilReady(timeout: .seconds(60))
+    if !isReady {
+        log("the agent does not answer, so commands will not work; see README.md")
+        if inBackground { log("the machine is still running; its console is in \(Background.logFile)") }
+    } else if withConsole {
         log("ready for commands from another terminal window, for example: bsdbox ls /")
     } else {
-        log("the agent does not answer, so commands will not work; see README.md")
+        log("ready for commands, for example: bsdbox ls /")
+        log("the machine runs in the background; to shut it down: bsdbox stop")
     }
+    Background.endReporting(isReady: isReady)
+}
+
+/// The answer to `bsdbox status`.
+@MainActor
+func describeMachine() -> String {
+    let state = isShuttingDown ? "shutting down" : agent.isReady ? "ready for commands" : "starting"
+    let minutes = Int(Date().timeIntervalSince(startTime)) / 60
+    var lines = [
+        "state:    \(state)",
+        "image:    \(image.path)",
+        "running:  \(minutes / 60) h \(minutes % 60) min",
+        "process:  \(getpid())",
+    ]
+    if let share { lines.append("share:    \(share.path) is /mnt/mac in FreeBSD") }
+    for ports in forwardedPorts {
+        lines.append("forward:  localhost:\(ports.mac) leads to port \(ports.bsd) in FreeBSD")
+    }
+    if inBackground { lines.append("console:  \(Background.logFile)") }
+    return lines.joined(separator: "\n") + "\n"
 }
 
 let input = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .main)
@@ -202,10 +263,23 @@ input.setEventHandler {
     }
 }
 
-signal(SIGTERM, SIG_IGN)
-let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-termination.setEventHandler { MainActor.assumeIsolated { stopMachine() } }
-termination.resume()
+let startTime = Date()
+server?.describe = { describeMachine() }
+server?.shutDown = { shutDownMachine() }
+// Releases the drive that bsdbox was started from.
+if inBackground { chdir("/") }
+
+// SIGTERM comes from kill, and SIGHUP when the terminal window is closed. The
+// second signal stops the machine by force.
+let terminations = [SIGTERM, SIGHUP].map { number in
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+    source.setEventHandler {
+        MainActor.assumeIsolated { isShuttingDown ? stopMachine() : shutDownMachine() }
+    }
+    source.resume()
+    return source
+}
 
 machine.start { result in
     MainActor.assumeIsolated {

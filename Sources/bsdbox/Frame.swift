@@ -10,6 +10,7 @@ struct Frame: Sendable {
         case ping = 0x05
         case shutdown = 0x06
         case connect = 0x07
+        case status = 0x08
         case hello = 0x11
         case pong = 0x12
         case stdout = 0x13

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Test running commands in FreeBSD. Start the machine first, in another
-# terminal window: bin/bsdbox start images/freebsd.raw
+# Test running commands in FreeBSD. Start the machine first:
+# bin/bsdbox start images/freebsd.raw
 root=$(cd "$(dirname "$0")/.." && pwd)
 b=$root/bin/bsdbox
 work=$(mktemp -d)

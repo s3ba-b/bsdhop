@@ -12,15 +12,29 @@ final class CommandClient: @unchecked Sendable {
     /// Guards `inputCredit`.
     private let credit = NSCondition()
     private var inputCredit = Frame.window
+    /// True if the connection should end because the machine stops.
+    private var isStopping = false
     private var signals: [any DispatchSourceSignal] = []
 
     private init(socket: Int32) { self.socket = socket }
+
+    /// Runs `bsdbox status` or `bsdbox stop`.
+    static func ask(_ kind: Frame.Kind) -> Never {
+        guard let socket = CommandSocket.connect() else {
+            report("no machine is running")
+            exit(1)
+        }
+        let client = CommandClient(socket: socket)
+        client.isStopping = kind == .shutdown
+        client.send(Frame(kind: kind))
+        client.receive()
+    }
 
     static func run(_ words: [String]) -> Never {
         let payload = words.flatMap { (word: String) -> [UInt8] in Array(word.utf8) + [0] }
         guard payload.count <= Frame.maxExec else { fail("the command is too long") }
         guard let socket = CommandSocket.connect() else {
-            fail("no machine is running; start it with: bsdbox start <disk-image.raw>")
+            fail("no machine is running; start one with: bsdbox start <disk-image.raw>")
         }
         let client = CommandClient(socket: socket)
         client.send(Frame(kind: .exec, payload: payload))
@@ -94,6 +108,7 @@ final class CommandClient: @unchecked Sendable {
         while true {
             let count = read(socket, &buffer, buffer.count)
             if count < 0, errno == EINTR { continue }
+            if count == 0, isStopping { exit(0) }
             guard count > 0 else { Self.fail("lost the connection to the machine") }
             for frame in decoder.push(buffer.prefix(count)) { handle(frame) }
         }

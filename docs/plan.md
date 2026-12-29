@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–5 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, and `curl localhost:8080` on macOS reaches a server in FreeBSD; stage 6 is next
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–6 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, and the machine keeps running after the terminal is closed; stage 7 is next
 
 ## Goal
 
@@ -48,7 +48,7 @@ Write a macOS program that runs FreeBSD in a lightweight virtual machine and let
 | Virtualization API | Virtualization.framework | Apple's built-in API for virtual machines |
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
-| Where commands find the machine (until stage 6) | `bsdbox start` runs the machine in its own terminal window; commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
+| Where commands find the machine | `bsdbox start` runs the machine in the background (since stage 6; before, in its own terminal window); commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
 | File sharing | virtiofs, with a driver built from code under review and our own fix (decided 2026-12-29) | Tested on this Mac and fast. NFS needs administrator rights and changes in macOS, and was not tested |
 | Port forwarding | Through the agent, over the serial port (decided 2026-12-29) | Reaches servers that listen only on 127.0.0.1 in FreeBSD, and needs neither an IP address nor macOS network permissions. It is slower than TCP to the machine (stage 5) |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
@@ -200,7 +200,6 @@ Limits of this stage:
 
 - Commands run as root in the directory `/`, without a terminal. Full-screen programs such as vi do not work.
 - A command is started directly, not through a shell. For pipes and wildcards: `bsdbox sh -c 'ls /etc | wc -l'`.
-- The machine works only as long as the window with `bsdbox start` is open (until stage 6).
 
 ## Stage 4 in steps
 
@@ -254,6 +253,30 @@ Limits of this stage:
 - TCP only, no UDP. Ports are chosen when the machine starts.
 - Connections and commands share one serial port, so a large download slows commands down. During a 50 MB download, `bsdbox true` took at most 26 ms.
 - The protocol has no checksums.
+
+## Stage 6 in steps
+
+All steps were done on 2026-12-29.
+
+1. Choose how to run in the background: `bsdbox start` starts itself again in a session of its own (`setsid`), so closing the terminal does not reach it. A launchd service could also start after login, but it adds an entry to the macOS settings, and the goal of this stage does not need it
+2. `bsdbox start` waits until FreeBSD accepts commands, or prints the error. `bsdbox start --console` stays in the window, as in the earlier stages
+3. Add `bsdbox status` and `bsdbox stop`
+4. A lock file prevents two machines from starting at the same moment
+5. Test with `scripts/test-background.sh images/freebsd.raw`: 15 checks
+
+| Event | What happens |
+| --- | --- |
+| Terminal closed after `bsdbox start` | The machine keeps running |
+| Window with `--console` closed | FreeBSD shuts down cleanly. Before this stage, it was like cutting the power |
+| `bsdbox stop` while FreeBSD is starting | It waits for the agent, and then shuts down cleanly |
+| `kill <process>` | The same as `bsdbox stop`. A second `kill` stops the machine by force |
+| FreeBSD does not shut down in 2 minutes | The machine is stopped by force |
+
+Limits of this stage:
+
+- What happens when macOS itself shuts down or the user logs out was not tested. Run `bsdbox stop` first.
+- The machine does not start by itself.
+- `machine.log` starts empty at each start in the background, and has no size limit.
 
 ## Building and signing
 

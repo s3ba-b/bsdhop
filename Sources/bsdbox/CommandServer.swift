@@ -5,6 +5,10 @@ import Foundation
 final class CommandServer {
     private let agent: AgentClient
     private let listener: any DispatchSourceRead
+    /// Describes the machine for `bsdbox status`.
+    var describe: (@MainActor () -> String)?
+    /// Shuts FreeBSD down for `bsdbox stop`.
+    var shutDown: (@MainActor () -> Void)?
 
     init(agent: AgentClient) throws {
         self.agent = agent
@@ -21,7 +25,7 @@ final class CommandServer {
         guard descriptor >= 0 else { return }
         var on: Int32 = 1
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout.size(ofValue: on)))
-        CommandConnection(descriptor: descriptor, agent: agent).start()
+        CommandConnection(descriptor: descriptor, agent: agent, server: self).start()
     }
 }
 
@@ -30,11 +34,13 @@ final class CommandServer {
 private final class CommandConnection: AgentStream {
     private let channel: DispatchIO
     private let agent: AgentClient
+    private let server: CommandServer
     private var decoder = FrameDecoder()
     private var id: UInt32?
 
-    init(descriptor: Int32, agent: AgentClient) {
+    init(descriptor: Int32, agent: AgentClient, server: CommandServer) {
         self.agent = agent
+        self.server = server
         channel = DispatchIO(
             type: .stream, fileDescriptor: descriptor, queue: .main,
             cleanupHandler: { _ in close(descriptor) })
@@ -64,6 +70,12 @@ private final class CommandConnection: AgentStream {
             self.id = id
             frame.id = id
             agent.send(frame)
+        case .status:
+            reply(Frame(kind: .stdout, payload: Array((server.describe?() ?? "").utf8)))
+            reply(Frame(kind: .exit, payload: [0]))
+        case .shutdown:
+            // The answer is the end of this process, which closes the connection.
+            server.shutDown?()
         case .stdin, .signal, .credit:
             guard let id, agent.isOpen(id) else { return }
             frame.id = id
