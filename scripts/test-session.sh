@@ -27,7 +27,7 @@ def plain(*words, text=""):
 class Window:
     """A terminal window. A local shell in it runs bsdhop and then reports."""
 
-    def __init__(self, system=SYSTEM, rows=30, columns=100, command='"$0" -d "$1"'):
+    def __init__(self, system=SYSTEM, rows=30, columns=100, command='"$0" -d "$1" -u root'):
         self.text = ""
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
@@ -178,13 +178,15 @@ result = single('"$0" -d "$1" sh -c "test -t 2 || echo plain" 2>/dev/null')
 check("single command without error output", result == ("plain\n", (0, True)), result)
 result = single('set -m; "$0" -d "$1" sh -c "test -t 1 || echo plain" </dev/null & wait $!')
 check("single command in the background", result[0].startswith("plain\n") and result[1] == (0, True), result)
-window = Window(command='"$0" -d "$1" vi /root/session-test')
+result = single('"$0" -d "$1" -u nobody sh -c \'id -un; : <$(tty) && echo opened\'')
+check("terminal of another user", result == ("nobody\nopened\n", (0, True)), result)
+window = Window(command='"$0" -d "$1" -u root vi /root/session-test')
 window.before = re.search(r"before=(\S+)=", window.wait(r"before=\S+=\r\n"))[1]
 window.wait("new file")
 window.type("isingle\x1b:wq\r")
 code = window.ending()
 check("vi as a single command", code == (0, True)
-      and plain("-d", SYSTEM, "sh", "-c", "cat /root/session-test; rm /root/session-test")[1] == "single\n", code)
+      and plain("-d", SYSTEM, "-u", "root", "sh", "-c", "cat /root/session-test; rm /root/session-test")[1] == "single\n", code)
 window.close()
 
 check("commands without a terminal", plain("-d", SYSTEM, "sh", "-c", "test -t 0 || echo no") == (0, "no\n"))

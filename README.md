@@ -57,7 +57,15 @@ bin/bsdhop stop
 
 Shut FreeBSD down before you turn the Mac off or disconnect the drive with the image. It does not start by itself after you log in to macOS, only with the first command.
 
-Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdhop itself. Commands run as root.
+Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdhop itself. Commands in a new system run as an ordinary user, so they cannot damage the system by accident. The user has the same name and number as you have on macOS. Work as root, for example to install programs, with `-u root`:
+
+```sh
+bin/bsdhop -u root pkg install -y git
+```
+
+In a shell, `su -l` does the same without a password. This protects against mistakes, not against programs you do not trust. `bsdhop set-user <name> <user>` chooses another user for a system. Systems created before version 0.2.0 keep working as root until you do this.
+
+If you are in the directory given with `--share`, or below it, commands run in the same directory in FreeBSD. Everywhere else, they run in the home directory of the user.
 
 Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command gets a terminal only if its input, output and error output are all your terminal window. With a pipe or a file, as in `bsdhop ls / >list.txt`, it gets plain data. When a command with a terminal ends, FreeBSD also ends the programs that it left in the background; start those with `daemon`.
 
@@ -65,7 +73,7 @@ Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command g
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `import`, `export`, `clone`, `grow`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`start`, `status`, `stop`, `import`, `export`, `clone`, `grow`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Processors and memory
 
@@ -133,7 +141,7 @@ A system is created from a `base.txz` archive. Its FreeBSD version must not be n
 bin/bsdhop import web base.txz
 bin/bsdhop -d web
 bin/bsdhop -d web freebsd-version
-bin/bsdhop -d web pkg install -y nginx
+bin/bsdhop -d web -u root pkg install -y nginx
 bin/bsdhop list
 bin/bsdhop stop web
 bin/bsdhop export web web.tzst

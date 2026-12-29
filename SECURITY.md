@@ -9,7 +9,7 @@ Give the version or commit, the steps to repeat the problem, and what an attacke
 ## What to know before you use it
 
 - bsdhop runs a development version of FreeBSD. The account `root` in the disk image has no password.
-- Commands in FreeBSD run as `root`.
+- Commands in a system run as an ordinary user, who can become `root` without a password. This protects against mistakes, not against an attacker.
 - FreeBSD can change and delete everything in the directory given with `--share`.
 - The systems share a kernel, a network and the shared directory. Do not treat them as a safe place for programs you do not trust.
 - Ports opened with `--forward` are reachable only from this Mac.

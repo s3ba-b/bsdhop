@@ -7,7 +7,8 @@ exec python3 -I - "$root/bin/bsdhop" "${1:?$usage}" "${2:?$usage}" <<'PYTHON'
 import json, os, pty, select, socket, subprocess, sys, tempfile, time
 
 BSDHOP, IMAGE, SYSTEM = sys.argv[1:]
-SETTINGS = os.path.expanduser("~/Library/Application Support/bsdhop/settings.json")
+HOME = os.environ.get("BSDHOP_HOME") or os.path.expanduser("~/Library/Application Support/bsdhop")
+SETTINGS = os.path.join(HOME, "settings.json")
 failed = False
 
 

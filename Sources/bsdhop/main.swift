@@ -39,8 +39,8 @@ let usage = """
                open a shell in the default system
            bsdhop [--] <command> [argument ...]
                run a command in the default system
-           bsdhop -d <name> [<command> [argument ...]]
-               the same in another system
+           bsdhop [-d <name>] [-u <user>] [<command> [argument ...]]
+               the same in another system or as another user, such as root
 
     Systems:
            bsdhop import <name> <base.txz>
@@ -53,6 +53,8 @@ let usage = """
                show the systems
            bsdhop set-default <name>
                choose the default system
+           bsdhop set-user <name> <user>
+               choose the user for commands in this system; creates a new one
            bsdhop stop <name>
                stop the programs of this system
            bsdhop remove [--yes] <name>
@@ -100,8 +102,19 @@ var withConsole = false
 var installsAgent = false
 var imagePath: String?
 switch arguments.first {
-case nil:
-    Systems.openShell(name: Systems.defaultName)
+case nil, "-d", "-u":
+    var (name, user) = (Systems.defaultName, "")
+    while let option = arguments.first, ["-d", "-u"].contains(option) {
+        guard arguments.count > 1, !arguments[1].isEmpty else { failWithUsage() }
+        if option == "-d" { name = arguments[1] } else { user = arguments[1] }
+        arguments.removeFirst(2)
+    }
+    if arguments.first == "--" {
+        arguments.removeFirst()
+        if arguments.isEmpty { failWithUsage() }
+    }
+    if arguments.isEmpty { Systems.openShell(name: name, user: user) }
+    Systems.run(arguments, name: name, user: user)
 case "-h", "--help":
     print(usage)
     exit(0)
@@ -206,21 +219,19 @@ case "grow" where arguments.count == 2:
     DiskImage.grow(to: size)
 case "clone" where arguments.count == 3:
     Systems.call(["clone", arguments[1], arguments[2]])
-case "-d" where arguments.count == 2:
-    Systems.openShell(name: arguments[1])
-case "-d" where arguments.count > 2:
-    Systems.run(Array(arguments.dropFirst(2)), name: arguments[1])
 case "list" where arguments.count == 1:
     Systems.call(["list"])
 case "set-default" where arguments.count == 2:
     Systems.call(["set-default", arguments[1]])
+case "set-user" where arguments.count == 3:
+    Systems.setUser(arguments[2], name: arguments[1])
 case "stop" where arguments.count == 2:
     Systems.call(["stop", arguments[1]], startsMachine: false)
 case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "setup", "import", "export", "clone", "grow", "list", "set-default", "stop", "status", "remove":
+case "setup", "import", "export", "clone", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()
@@ -230,9 +241,9 @@ case "--ping" where arguments.count == 2:
     pingOnly = true
     imagePath = arguments[1]
 case "--" where arguments.count > 1:
-    Systems.run(Array(arguments.dropFirst()), name: Systems.defaultName)
+    Systems.run(Array(arguments.dropFirst()), name: Systems.defaultName, user: "")
 case let word? where !word.hasPrefix("-"):
-    Systems.run(arguments, name: Systems.defaultName)
+    Systems.run(arguments, name: Systems.defaultName, user: "")
 default:
     failWithUsage()
 }

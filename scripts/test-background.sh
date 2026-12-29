@@ -6,8 +6,9 @@ exec python3 -I - "$root/bin/bsdhop" "${1:?usage: test-background.sh <disk-image
 import os, pty, re, signal, subprocess, sys, time
 
 BSDHOP, IMAGE = sys.argv[1:]
-LOG = os.path.expanduser("~/Library/Application Support/bsdhop/machine.log")
-SETTINGS = os.path.expanduser("~/Library/Application Support/bsdhop/settings.json")
+HOME = os.environ.get("BSDHOP_HOME") or os.path.expanduser("~/Library/Application Support/bsdhop")
+LOG = os.path.join(HOME, "machine.log")
+SETTINGS = os.path.join(HOME, "settings.json")
 failed = False
 
 

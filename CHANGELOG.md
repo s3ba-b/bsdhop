@@ -13,6 +13,13 @@ Not released yet.
 - Copies of a system: `export` saves it in a file, which `import` accepts, and `clone` copies it.
 - A larger disk: `grow`.
 - A terminal for single commands, so `bsdhop vi file` works.
+- Commands run in the current macOS directory, if it is shared.
+- Commands in a new system run as an ordinary user. `-u root` runs one as root, and `set-user` chooses another user.
+
+### Changed
+
+- Commands run in the home directory of the user instead of `/`, unless the current directory is shared.
+- Systems created with 0.1.0 still work as root. To change this, use `set-user`.
 
 ## 0.1.0
 

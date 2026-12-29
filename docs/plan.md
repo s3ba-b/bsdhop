@@ -166,8 +166,8 @@ Priority 1, daily work and data:
 | 12 | A larger disk | both | M | DONE. A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
 | 16 | Installation with one command | both | L | DONE. It took 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
 | 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | DONE. The protocol already allowed it |
-| 14 | Commands run in the current macOS directory, if it is shared | WSL 2 | M | A command does not know the current directory |
-| 15 | An ordinary user instead of root | both | M | Protects a system from accidental damage |
+| 14 | Commands run in the current macOS directory, if it is shared | WSL 2 | M | DONE. A command did not know the current directory |
+| 15 | An ordinary user instead of root | both | M | DONE. Protects a system from accidental damage |
 
 The rows are in the recommended order. Stage 16 was moved here from priority 2 on 2026-12-29, after a comparison with similar projects, and kept its number.
 
@@ -488,6 +488,33 @@ All steps were done on 2026-12-29.
 2. Test with `scripts/test-session.sh <name>`: vi as a single command, a pipe, redirected errors, and a command in the background
 
 A terminal joins the output with the error output and changes the ends of lines. That is why one redirected stream is enough to turn it off.
+
+## Stage 14 in steps
+
+All steps were done on 2026-12-29.
+
+1. bsdhop on macOS compares the current directory with the shared one, after resolving links, and sends the matching directory under `/mnt/mac`
+2. The command or shell starts there. Everywhere else, it starts in the home directory of the user
+3. If the directory is missing in FreeBSD, for example because the shared directory could not be mounted, the command does not run. In another directory, a command such as `rm` could delete the wrong files
+4. Test with `scripts/test-systems.sh`, also with spaces and Polish letters in the name
+
+Commands with `--system` still run in `/`.
+
+## Stage 15 in steps
+
+All steps were done on 2026-12-29.
+
+1. `import` creates an ordinary user with the name and number from macOS. Because of the same number, the user can change files in the shared directory, and they have the right owner on both sides. If FreeBSD cannot use the name, the user is called `user`
+2. The name is stored in the system, in `/etc/bsdhop-user`, so a clone and an exported system keep it. A system without this file works as root, as before
+3. Add `-u <user>` for one command, and `bsdhop set-user <name> <user>` for all of them
+4. Start commands with `jexec -l -U` instead of su: this sets the user, the environment and the directory at once
+5. Give the terminal to the user, because programs that open it by its name need that
+6. Test with `scripts/test-systems.sh` and `scripts/test-session.sh`
+
+| Decision | Reason |
+| --- | --- |
+| The user can become root without a password (`su -l`, or `-u root`) | The goal is protection from accidental damage. In WSL 2, `wsl -u root` works the same way |
+| Existing systems do not change by themselves | Their files belong to root, and scripts may depend on it |
 
 ## Building and signing
 

@@ -20,8 +20,8 @@ check() { # name, expected, actual
         failed=1
     fi
 }
-in_a() { "$b" -d test-a "$@" </dev/null; }
-in_b() { "$b" -d test-b "$@" </dev/null; }
+in_a() { "$b" -d test-a -u root "$@" </dev/null; }
+in_b() { "$b" -d test-b -u root "$@" </dev/null; }
 clean_up() {
     "$b" list </dev/null | awk '/^test-[abc] / {print $1}' | while read -r name; do
         "$b" remove --yes "$name" </dev/null >/dev/null
@@ -99,11 +99,12 @@ check "files stay after a stop" "only-a 0" "$(in_a cat /root/file) $(in_a sh -c 
 
 # The files of a system survive an export, an import and a clone.
 summary() { # name
-    "$b" -d "$1" sh -c 'cat /root/kept; ls -lo /root/kept | cut -d" " -f1,3-5 | xargs
+    "$b" -d "$1" -u root sh -c 'cat /root/kept; ls -lo /root/kept | cut -d" " -f1,3-5 | xargs
         ls -li /root/kept /root/link | cut -d" " -f1 | uniq | wc -l; ls -lo /libexec/ld-elf.so.1 | grep -o schg
-        grep -c syslogd_flags /etc/rc.conf' </dev/null | xargs
+        grep -c syslogd_flags /etc/rc.conf; cat /etc/bsdhop-user' </dev/null | xargs
 }
 in_b sh -c 'echo kept >/root/kept; ln /root/kept /root/link; chmod 640 /root/kept; chown 7:8 /root/kept; chflags uchg /root/kept'
+"$b" set-user test-b tester </dev/null >/dev/null
 before=$(summary test-b)
 "$b" export test-b "$work/b.tzst" </dev/null 2>/dev/null
 check "export of a running system" "1 no file" "$? $(ls "$work"/b.tzst* 2>/dev/null || echo no file)"
@@ -125,6 +126,30 @@ check "clone does not replace a system" 1 $?
 "$b" remove --yes test-b </dev/null >/dev/null
 "$b" import test-b "$work/b.tzst" >/dev/null 2>&1
 check "import of an exported system" "$before" "$(summary test-b)"
+
+# Commands run as an ordinary user, with the number that the user has on macOS.
+user() { "$b" -d test-a "$@" </dev/null; }
+check "ordinary user" "$(id -u) 20" "$(user sh -c 'echo $(id -u) $(id -g)')"
+check "home directory" "$(user id -un) yes" "$(user sh -c 'basename "$PWD"; echo x >file && echo yes' | xargs)"
+user sh -c 'echo x >/etc/file' 2>/dev/null
+check "no access to the files of the system" "2 missing" "$? $(in_a sh -c 'cat /etc/file 2>/dev/null || echo missing')"
+check "root on request" root "$(user -u root id -un)"
+check "user without a home directory" "nobody /" "$(user -u nobody sh -c 'echo $(id -un) $PWD')"
+user -u nobodyx true 2>/dev/null
+check "unknown user" 255 $?
+"$b" set-user test-a another </dev/null >/dev/null
+check "set-user" another "$(user id -un)"
+"$b" set-user test-a '../x' </dev/null 2>/dev/null
+check "wrong name of a user" "1 another" "$? $(user id -un)"
+
+# Commands run in the current directory, if it is shared.
+mkdir "$mac/a b ż"
+shared=/mnt/mac/$(basename "$mac")
+check "current directory" "$shared/a b ż" "$(cd "$mac/a b ż" && user pwd)"
+check "file from the current directory" yes \
+    "$(cd "$mac" && user sh -c 'echo x >new; chmod 600 new' && [ -O new ] && echo yes)"
+check "shell in the current directory" "$shared" "$(cd "$mac" && echo pwd | "$b" -d test-a)"
+check "directory that is not shared" "$(user pwd)" "$(cd /usr && user pwd)"
 
 echo "from macOS" >"$mac/file"
 check "shared directory" "from macOS" "$(in_a cat "/mnt/mac/$(basename "$mac")/file")"

@@ -6,6 +6,9 @@ root=/usr/local/bsdhop
 share=/mnt/mac
 # Holds the name of the system for commands that name none.
 default_file=$root/.default
+# In each system, holds the user for commands that name none. It is a part of the
+# system, so that copies of the system have the same user.
+user_file=etc/bsdhop-user
 
 fail() { echo "bsdhop: $*" >&2; exit 1; }
 
@@ -42,6 +45,81 @@ choose() {
         fi
     fi
     check_exists "$system"
+}
+
+is_user_name() {
+    case $1 in
+    '' | [!a-z_]* | *[!a-z0-9_-]*) return 1 ;;
+    esac
+    [ ${#1} -le 32 ]
+}
+
+# Systems from before this file existed work as root.
+default_user() { # directory of the system
+    # Programs in the system could replace the file with a link to another one.
+    if [ -f "$1/$user_file" ] && [ ! -L "$1/$user_file" ]; then
+        name=$(head -n 1 "$1/$user_file")
+        is_user_name "$name" && echo "$name" && return
+    fi
+    echo root
+}
+
+# Makes an ordinary user the default one, and creates it if it does not exist.
+set_user() { # directory of the system, user, preferred number
+    is_user_name "$2" || fail "$2 cannot be the name of a user in FreeBSD"
+    if ! pw -R "$1" usershow -n "$2" >/dev/null 2>&1; then
+        # The group wheel may use su. The group staff has the same number on macOS.
+        set -- "$1" "$2" "$3" -g staff -G wheel -m -s /bin/sh -w no -c "$2"
+        directory=$1 user=$2 number=$3
+        shift 3
+        # With the number from macOS, files in the shared directory belong to this user.
+        pw -R "$directory" useradd -n "$user" -u "$number" "$@" 2>/dev/null ||
+            pw -R "$directory" useradd -n "$user" "$@" || fail "cannot create the user $user"
+        set -- "$directory" "$user"
+    fi
+    rm -f "$1/$user_file"
+    echo "$2" >"$1/$user_file"
+}
+
+# Replaces this script with a command, or with a login shell if there is none.
+enter() { # system, user, directory, command ...
+    choose "$1"
+    user=$2 directory=$3
+    shift 3
+    [ -n "$user" ] || user=$(default_user "$root/$system")
+    is_running "$system" || locked start "$system" || exit 255
+    entry=$(pw -R "$root/$system" usershow -n "$user" 2>/dev/null) || {
+        echo "bsdhop: there is no user $user in $system" >&2
+        exit 255
+    }
+    # Programs such as tmux open the terminal by its name, so it has to belong to
+    # the user, as after a login.
+    login=
+    if terminal=$(tty); then
+        login=-l
+        chown "$(echo "$entry" | cut -d: -f3)" "$root/$system$terminal"
+    fi
+    if [ $# = 0 ]; then
+        shell=${entry##*:}
+        # A login shell may print a greeting, which does not belong in a pipe.
+        set -- "${shell:-/bin/sh}" $login
+    fi
+    if [ -z "$directory" ]; then
+        # Accounts of servers often have no home directory.
+        [ -d "$root/$system$(echo "$entry" | cut -d: -f9)" ] || directory=/
+    fi
+    if [ -n "$directory" ]; then
+        # Running the command somewhere else could be dangerous.
+        [ -d "$directory" ] || {
+            echo "bsdhop: $directory is missing in FreeBSD; is the shared directory mounted?" >&2
+            exit 255
+        }
+        set -- -d "$directory" -U "$user" "$system" /bin/sh -c 'exec "$0" "$@"' "$@"
+    else
+        set -- -U "$user" "$system" /bin/sh -c 'exec "$0" "$@"' "$@"
+    fi
+    # sh gives the usual exit codes 126 and 127 for programs that cannot run.
+    exec jexec -l "$@"
 }
 
 is_running() { jls -j "$1" jid >/dev/null 2>&1; }
@@ -111,6 +189,15 @@ unpack() {
     tar -C "$new" -xpf - --no-xattrs || fail "cannot unpack the archive"
 }
 
+unpack_with_user() {
+    unpack
+    # An exported system may have its user already. Archives that are not a
+    # complete system are refused by create.
+    if [ ! -e "$new/$user_file" ] && [ -f "$new/etc/master.passwd" ]; then
+        set_user "$new" "$user" "$number"
+    fi
+}
+
 # Files of a running program may change while they are being copied.
 check_stopped() {
     ! is_running "$1" || fail "$1 is running; stop it first with: bsdhop stop $1"
@@ -168,26 +255,25 @@ locked() { # start, stop, export or clone; name; more arguments
 }
 
 case ${1-} in
-import)
-    create "$2" unpack ;;
+import) # system, user for a system that has none, preferred number
+    user=$3 number=$4
+    create "$2" unpack_with_user ;;
 export)
     check_exists "$2"
     locked export "$2" ;;
 clone)
     check_exists "$2"
     locked clone "$2" "$3" ;;
-run)
-    choose "$2"
-    shift 2
-    is_running "$system" || locked start "$system" || exit 255
-    # sh gives the usual exit codes 126 and 127 for programs that cannot run.
-    # shellcheck disable=SC2016
-    exec jexec -l "$system" /bin/sh -c 'exec "$0" "$@"' "$@" ;;
-shell)
-    choose "$2"
-    is_running "$system" || locked start "$system" || exit 255
-    # su opens the login shell that the user has in this system.
-    exec jexec -l "$system" /usr/bin/su -l root ;;
+run) # system, user or nothing, directory or nothing, command ...
+    shift
+    enter "$@" ;;
+shell) # system, user or nothing, directory or nothing
+    enter "$2" "$3" "$4" ;;
+set-user) # system, user, preferred number
+    check_exists "$2"
+    set_user "$root/$2" "$3" "$4"
+    sync
+    echo "commands in $2 now run as $3" ;;
 set-default)
     check_exists "$2"
     set_default "$2"
@@ -198,8 +284,8 @@ list)
         name=$(basename "$directory")
         is_running "$name" && state=running || state=stopped
         [ "$name" = "$(default_name)" ] && mark=' (default)' || mark=
-        printf '%-16s %-8s FreeBSD %s%s\n' "$name" $state \
-            "$("${directory}bin/freebsd-version" -u)" "$mark"
+        printf '%-16s %-8s FreeBSD %-16s user %s%s\n' "$name" $state \
+            "$("${directory}bin/freebsd-version" -u)" "$(default_user "${directory%/}")" "$mark"
     done ;;
 stop)
     check_exists "$2"
