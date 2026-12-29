@@ -106,4 +106,4 @@ This file comes from a change that is still under review: https://reviews.freebs
 
 ## Downloaded separately
 
-The FreeBSD disk images, the FreeBSD source code and the Rust library [libc](https://github.com/rust-lang/libc) (MIT or Apache-2.0) are not in this repository. You, the scripts or Cargo download them, and they have their own licenses.
+The FreeBSD disk images, the FreeBSD source code and the Rust library [libc](https://github.com/rust-lang/libc) (MIT or Apache-2.0) are not in this repository. You, the scripts or Cargo download them, and they have their own licenses. An unmodified copy of the disk image is in the releases of this repository, with its own notices and source code.

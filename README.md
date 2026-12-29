@@ -26,12 +26,12 @@ You do this once. Run the commands in the directory of this repository.
 
 ### 1. Download FreeBSD
 
-FreeBSD is not in this repository. Download the disk image, about 600 MB, and the file with its checksum:
+The disk image is an unmodified copy of a [FreeBSD](https://www.freebsd.org) snapshot from 2026-12-28. It is in the [releases](https://github.com/s3ba-b/bsdhop/releases/tag/freebsd-image-20261228) of this repository, together with its source code and licenses. Download the image, about 600 MB, and the file with its checksum:
 
 ```sh
 mkdir -p images
 cd images
-url=https://download.freebsd.org/snapshots/VM-IMAGES/16.0-CURRENT/aarch64/20261228
+url=https://github.com/s3ba-b/bsdhop/releases/download/freebsd-image-20261228
 curl -fLO "$url/FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz"
 curl -fLO "$url/CHECKSUM.SHA256-20261228-9c8d81a3524f-293284"
 shasum -a 256 --ignore-missing -c CHECKSUM.SHA256-20261228-9c8d81a3524f-293284
@@ -44,7 +44,7 @@ gunzip -c FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.ra
 cd ..
 ```
 
-**Known limitation:** this is a snapshot of the development version. The FreeBSD server keeps only the last two snapshots, so this one will disappear from it. bsdhop was tested only with this snapshot, and sharing a directory works only with it.
+**Known limitation:** this is a snapshot of the development version. bsdhop was tested only with this snapshot, and sharing a directory works only with it. The copy is here because the FreeBSD server keeps only the last two snapshots.
 
 ### 2. Build bsdhop and prepare the image
 
@@ -209,4 +209,6 @@ Do not report security problems in issues, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-bsdhop is under the [MIT license](LICENSE). A patch in this repository contains fragments of FreeBSD, which keep their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+bsdhop is under the [MIT license](LICENSE). A patch in this repository contains fragments of FreeBSD, which keep their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The disk image has its own licenses too, see `FREEBSD-IMAGE-NOTICES.txt` in its release.
+
+FreeBSD is a registered trademark of the FreeBSD Foundation. bsdhop is not affiliated with, sponsored by or endorsed by the FreeBSD Project or the FreeBSD Foundation.
