@@ -12,6 +12,15 @@ enum Systems {
         CommandClient.run([program] + arguments, startsMachine: startsMachine)
     }
 
+    /// Runs a command in a system. It gets a terminal if everything it uses is
+    /// one, so data in pipes and files stays exactly as the command writes it.
+    static func run(_ words: [String], name: String) -> Never {
+        let inTerminal = [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO].allSatisfy { isatty($0) == 1 }
+            // In the background (`&`), a command may not change the terminal.
+            && tcgetpgrp(STDIN_FILENO) == getpgrp()
+        CommandClient.run([program, "run", name] + words, inTerminal: inTerminal)
+    }
+
     static func openShell(name: String) -> Never {
         openShell([program, "shell", name])
     }

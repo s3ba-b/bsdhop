@@ -165,7 +165,7 @@ Priority 1, daily work and data:
 | 11 | Exporting and cloning a system | both | S | DONE. There was no command that makes a copy |
 | 12 | A larger disk | both | M | DONE. A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
 | 16 | Installation with one command | both | L | DONE. It took 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
-| 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | The protocol already allows it |
+| 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | DONE. The protocol already allowed it |
 | 14 | Commands run in the current macOS directory, if it is shared | WSL 2 | M | A command does not know the current directory |
 | 15 | An ordinary user instead of root | both | M | Protects a system from accidental damage |
 
@@ -396,7 +396,7 @@ All steps were done on 2026-12-29.
 
 Limits of this stage:
 
-- Only the shell gets a terminal. `bsdhop -d test vi file` does not work; open the shell first.
+- Only the shell gets a terminal (until stage 13).
 - If bsdhop is ended with `kill -9`, it cannot restore the terminal. The command `reset` does it.
 
 ## Stage 9 in steps
@@ -479,6 +479,15 @@ A whole installation from local files took 86 s, so the rest depends on the spee
 | A script, `install.sh` | Chosen: one command, no account or second repository |
 | Homebrew | Possible later. It needs a repository of its own (a tap), which can use the same archive |
 | An installer package (.pkg) | Rejected: macOS warns about it without a paid Apple developer account |
+
+## Stage 13 in steps
+
+All steps were done on 2026-12-29.
+
+1. Give a single command a terminal if its input, output and error output are all a terminal, and bsdhop is not in the background. In every other case it gets plain data, as before
+2. Test with `scripts/test-session.sh <name>`: vi as a single command, a pipe, redirected errors, and a command in the background
+
+A terminal joins the output with the error output and changes the ends of lines. That is why one redirected stream is enough to turn it off.
 
 ## Building and signing
 

@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/s3ba-b/bsdhop/main/install.sh | sh
 
 This installs bsdhop in `~/.local`, downloads FreeBSD (about 750 MB), and creates the first system, named `freebsd`. It does not need administrator rights. You can read [install.sh](install.sh) before you run it.
 
-FreeBSD is in `~/Library/Application Support/bsdhop`. To keep it on another drive, install bsdhop as above, stop the setup with Ctrl-C, and run `bsdhop setup --directory <directory>`. The disk of the machine can grow to 20 GB, but takes only the space that FreeBSD uses.
+FreeBSD is in `~/Library/Application Support/bsdhop`. To keep it in another directory, for example on another drive, end the command with `| sh -s -- --directory <directory>`. The disk of the machine can grow to 20 GB, but takes only the space that FreeBSD uses.
 
 If something goes wrong, for example the connection is lost, run `bsdhop setup` again. It goes on from where it stopped.
 
@@ -57,7 +57,9 @@ bin/bsdhop stop
 
 Shut FreeBSD down before you turn the Mac off or disconnect the drive with the image. It does not start by itself after you log in to macOS, only with the first command.
 
-Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdhop itself. Commands run as root, without a terminal. For full-screen programs such as `vi`, open a shell with `bsdhop`.
+Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdhop itself. Commands run as root.
+
+Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command gets a terminal only if its input, output and error output are all your terminal window. With a pipe or a file, as in `bsdhop ls / >list.txt`, it gets plain data. When a command with a terminal ends, FreeBSD also ends the programs that it left in the background; start those with `daemon`.
 
 `bsdhop --system` opens a shell in the machine itself, and `bsdhop --system <command>` runs a command there. This is for repairs and for things a system cannot do, such as loading kernel modules.
 

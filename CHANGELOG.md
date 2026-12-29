@@ -12,6 +12,7 @@ Not released yet.
 - A choice of processors and memory: `start --cpus` and `start --memory`.
 - Copies of a system: `export` saves it in a file, which `import` accepts, and `clone` copies it.
 - A larger disk: `grow`.
+- A terminal for single commands, so `bsdhop vi file` works.
 
 ## 0.1.0
 

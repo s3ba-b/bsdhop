@@ -1,6 +1,8 @@
 #!/bin/sh
 # Install bsdhop, or update it, and prepare FreeBSD:
 #   curl -fsSL https://raw.githubusercontent.com/s3ba-b/bsdhop/main/install.sh | sh
+# To keep FreeBSD in another directory, end the command with:
+#   | sh -s -- --directory <directory>
 # It needs no administrator rights. bsdhop goes to ~/.local, and FreeBSD to
 # ~/Library/Application Support/bsdhop.
 set -eu
@@ -31,7 +33,7 @@ main() {
     echo "installed bsdhop in $prefix/bin"
 
     # A script that comes through a pipe must not read the pipe as its input.
-    "$prefix/bin/bsdhop" setup </dev/null || {
+    "$prefix/bin/bsdhop" setup "$@" </dev/null || {
         echo "bsdhop is installed, but FreeBSD is not ready. To try again: $prefix/bin/bsdhop setup" >&2
         exit 1
     }
@@ -50,4 +52,4 @@ fail() {
 }
 
 # At the end, so that a script cut off during the download does nothing.
-main
+main "$@"

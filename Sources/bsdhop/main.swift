@@ -209,7 +209,7 @@ case "clone" where arguments.count == 3:
 case "-d" where arguments.count == 2:
     Systems.openShell(name: arguments[1])
 case "-d" where arguments.count > 2:
-    Systems.call(["run"] + arguments.dropFirst())
+    Systems.run(Array(arguments.dropFirst(2)), name: arguments[1])
 case "list" where arguments.count == 1:
     Systems.call(["list"])
 case "set-default" where arguments.count == 2:
@@ -230,9 +230,9 @@ case "--ping" where arguments.count == 2:
     pingOnly = true
     imagePath = arguments[1]
 case "--" where arguments.count > 1:
-    Systems.call(["run", Systems.defaultName] + arguments.dropFirst())
+    Systems.run(Array(arguments.dropFirst()), name: Systems.defaultName)
 case let word? where !word.hasPrefix("-"):
-    Systems.call(["run", Systems.defaultName] + arguments)
+    Systems.run(arguments, name: Systems.defaultName)
 default:
     failWithUsage()
 }
