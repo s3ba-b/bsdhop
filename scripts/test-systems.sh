@@ -127,6 +127,29 @@ check "clone does not replace a system" 1 $?
 "$b" import test-b "$work/b.tzst" >/dev/null 2>&1
 check "import of an exported system" "$before" "$(summary test-b)"
 
+# A script that prepares a new system.
+"$b" remove --yes test-b </dev/null >/dev/null
+"$b" remove --yes test-c </dev/null >/dev/null
+cat >"$work/setup.sh" <<'END'
+#!/bin/sh
+echo "$(id -un) $BSDHOP_USER $PWD" >/root/setup
+read -r line || echo "no input" >>/root/setup
+echo done >"/var/tmp/ready-$BSDHOP_USER"
+END
+(cd "$mac" && "$b" import --setup "$work/setup.sh" test-b "$work/small.tar") >"$work/out" 2>/dev/null
+check "setup script" "0 test-b is ready" "$? $(tail -1 "$work/out")"
+name=$("$b" -d test-b id -un </dev/null)
+check "the script runs as root" "root $name /root no input" "$(in_b cat /root/setup | xargs)"
+check "the script changes the system" "done 0" "$(in_b cat "/var/tmp/ready-$name") $(in_b sh -c 'ls /tmp | grep -c bsdhop')"
+printf '#!/usr/bin/awk -f\nBEGIN { print "awk"; exit 6 }\n' >"$work/fail.awk"
+output=$("$b" import --setup "$work/fail.awk" test-c "$work/small.tar" 2>"$work/err")
+check "script that fails, in another language" "6 awk" "$? $(echo "$output" | tail -1)"
+check "the system stays after that" "yes test-c" \
+    "$(grep -q 'exit code 6' "$work/err" && echo yes) $("$b" list </dev/null | awk '/^test-c / {print $1}')"
+"$b" remove --yes test-c </dev/null >/dev/null
+"$b" import --setup "$work/missing" test-c "$work/small.tar" >/dev/null 2>&1
+check "missing script" "1 " "$? $("$b" list </dev/null | awk '/^test-c / {print $1}')"
+
 # Commands run as an ordinary user, with the number that the user has on macOS.
 user() { "$b" -d test-a "$@" </dev/null; }
 check "ordinary user" "$(id -u) 20" "$(user sh -c 'echo $(id -u) $(id -g)')"

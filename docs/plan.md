@@ -177,7 +177,7 @@ Priority 2, convenience:
 | --- | --- | --- | --- |
 | 17 | DONE. Changing ports without a restart, then finding them automatically | WSL 2 | M |
 | 18 | DONE. Several shared directories | both | M |
-| 19 | A setup script for `import` | Multipass | S |
+| 19 | DONE. A setup script for `import` | Multipass | S |
 | 20 | A snapshot of the whole machine | Multipass | M |
 | 21 | Copying files without `--share` | Multipass | S |
 
@@ -556,6 +556,17 @@ All steps were done on 2026-12-29.
 4. Test with `scripts/test-machine.sh`. `scripts/test-share.sh` also passes for one of several directories
 
 Limit: the list can change only while the machine is stopped, unlike ports. Changing it in a running machine was not tried.
+
+## Stage 19 in steps
+
+All steps were done on 2026-12-29.
+
+1. Add `bsdhop import --setup <script> <name> <archive>`. A missing script is reported before the import starts
+2. Copy the script into the new system and run it there as root, without input. Its first line may name any program, not only sh
+3. If it fails, pass on its exit code and keep the system, because its state shows what went wrong
+4. Test with `scripts/test-systems.sh`
+
+Multipass uses cloud-init for this, a format for descriptions of a system. A script was chosen because it needs no new format and no program in FreeBSD.
 
 ## Building and signing
 

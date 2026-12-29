@@ -71,6 +71,45 @@ enum Systems {
         call(["import", name, userName, String(getuid())])
     }
 
+    /// Creates a system and runs a script in it as root, for example to install
+    /// programs. If the script fails, the system stays, so its state can be checked.
+    static func importArchive(_ path: String, name: String, setup script: String) -> Never {
+        let file = FileHandle(forReadingAtPath: script)
+        guard let file, (try? file.read(upToCount: 1)) != nil, (try? file.seek(toOffset: 0)) != nil else {
+            fail("cannot read \(script)")
+        }
+        // Ctrl-C goes to the command that is running now, which tells FreeBSD.
+        signal(SIGINT, SIG_IGN)
+        let imported = Program.bsdhop(["import", name, path]) ?? 1
+        guard imported == 0 else { exit(imported) }
+        FileHandle.standardError.write(Data("bsdhop: running \(script) in \(name)\n".utf8))
+        // The script can have any first line, so it has to be a file. It finds the
+        // name of the ordinary user in BSDHOP_USER.
+        let start = """
+            file=$(mktemp -t bsdhop-setup) && cat >"$file" && chmod 700 "$file" || exit 1
+            BSDHOP_USER=$(cat /etc/bsdhop-user 2>/dev/null || echo root)
+            export BSDHOP_USER
+            "$file" </dev/null
+            code=$?
+            rm -f "$file"
+            exit $code
+            """
+        // Not in the current directory, which may be shared.
+        let code = Program.bsdhop(
+            ["-d", name, "-u", "root", "sh", "-c", start], input: file, in: "/") ?? 1
+        guard code == 0 else {
+            FileHandle.standardError.write(Data("""
+                bsdhop: the script ended with exit code \(code). The system \(name) stays as it is.
+                To look at it: bsdhop -d \(name) -u root
+                To start again, delete it first: bsdhop remove \(name)
+
+                """.utf8))
+            exit(code)
+        }
+        print("\(name) is ready")
+        exit(0)
+    }
+
     /// Writes the system to a new file. Until it is complete, the file has
     /// another name, and it is deleted if anything goes wrong.
     static func export(_ name: String, to path: String) -> Never {

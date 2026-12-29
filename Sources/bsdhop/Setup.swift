@@ -174,18 +174,10 @@ enum Setup {
             && ftruncate(target, max(offset, off_t(diskSize.bytes))) == 0 && fsync(target) == 0
     }
 
-    private static func bsdhop(_ arguments: [String]) -> Bool {
-        execute(Bundle.main.executablePath ?? "", arguments)
-    }
+    private static func bsdhop(_ arguments: [String]) -> Bool { Program.bsdhop(arguments) == 0 }
 
     private static func execute(_ program: String, _ arguments: [String]) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: program)
-        process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return false }
-        process.waitUntilExit()
-        return process.terminationStatus == 0
+        Program.run(program, arguments) == 0
     }
 
     private static func report(_ message: String) {

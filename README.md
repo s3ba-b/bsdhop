@@ -169,6 +169,7 @@ bin/bsdhop remove web
 ```
 
 - The first system becomes the default one, which is used by commands without `-d`.
+- `bsdhop import --setup <script> web base.txz` also runs a script from macOS in the new system. It runs as root, and finds the name of the ordinary user in the variable `BSDHOP_USER`. For example, a script with the lines `#!/bin/sh` and `env ASSUME_ALWAYS_YES=yes pkg install nginx` creates a system with a web server. If the script fails, the system stays, so that you can see what happened.
 - `bsdhop -d web` opens a shell. Full-screen programs, Ctrl-C and changes of the window size work in it. Type `exit` to leave. Closing the window ends the programs started in it.
 - A system starts with its first command, together with the services enabled in its `/etc/rc.conf`, and runs until `stop <name>` or until the machine stops.
 - The directory from `--share` is `/mnt/mac` in every system. `--forward` works too, because the network is shared. Two systems cannot use the same port.

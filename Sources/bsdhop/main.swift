@@ -43,8 +43,9 @@ let usage = """
                the same in another system or as another user, such as root
 
     Systems:
-           bsdhop import <name> <base.txz>
+           bsdhop import [--setup <script>] <name> <base.txz>
                create a system from an archive; the first one becomes the default
+               --setup    then run a script from macOS in it as root
            bsdhop export <name> <file.tzst>
                save a stopped system in a file, which import accepts
            bsdhop clone <name> <new name>
@@ -219,6 +220,8 @@ case "stop" where arguments.count == 1:
     CommandClient.ask(.shutdown)
 case "import" where arguments.count == 3:
     Systems.importArchive(arguments[2], name: arguments[1])
+case "import" where arguments.count == 5 && arguments[1] == "--setup":
+    Systems.importArchive(arguments[4], name: arguments[3], setup: arguments[2])
 case "export" where arguments.count == 3:
     Systems.export(arguments[1], to: arguments[2])
 case "grow" where arguments.count == 2:
