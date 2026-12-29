@@ -1,0 +1,245 @@
+# Project: a WSL 2 counterpart for macOS, FreeBSD variant
+
+**Note date:** 2026-12-29
+
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); nothing from FreeBSD has been run on this Mac yet; stage 1, step 1 of 6 is done
+
+## Goal
+
+Write a macOS program that runs FreeBSD in a lightweight virtual machine and lets you run FreeBSD commands from the macOS terminal. This is a learning project, not a replacement for existing tools.
+
+## Main differences from the Linux plan
+
+| Topic | Linux plan | FreeBSD variant |
+| --- | --- | --- |
+| System boot | VZLinuxBootLoader loads the kernel from a file | VZEFIBootLoader; the whole disk image boots, and the FreeBSD boot loader loads the kernel |
+| What to download | A kernel and an initial file system | One ready-made disk image (.raw.xz) |
+| Host–agent channel | virtio-vsock | A second virtio serial port. FreeBSD has no virtio-vsock driver |
+| Files from macOS | virtiofs | FreeBSD has no virtiofs driver. It has to be built from code that is awaiting review, or NFS used instead |
+| Distribution import | Any distribution from a .tar | A FreeBSD system from base.txz, run as a jail |
+| Stage 1 risk | Booting the chosen kernel is not tested, but Apple documents this path | Higher: sources give conflicting results for booting on Virtualization.framework |
+
+## Terms
+
+| Term | What it is | Where it comes from | Example |
+| --- | --- | --- | --- |
+| EFI firmware | A program that runs before the operating system and looks for a disk to boot from | In the virtual machine, Apple provides it through the VZEFIBootLoader class | EFI runs the loader.efi file from the FreeBSD image |
+| Boot loader | A program that loads the kernel into memory and starts it | It is part of FreeBSD and is stored on the EFI partition of the image | loader.efi reads settings from `/boot/loader.conf` |
+| Snapshot | An automatically built image of the development version | The FreeBSD project publishes it on its server; the last two are from December 21 and 28 | 16.0-CURRENT from 2026-12-28 |
+| Kernel module | A driver in a separate file, added to a running kernel | It is stored in /boot/kernel in the FreeBSD image | virtio_console.ko handles the serial port |
+| Jail | An isolated environment within one FreeBSD system; it uses that system's kernel | It is created from a directory containing FreeBSD files | A directory with base.txz extracted |
+
+## Where the idea came from
+
+- Initial question: can microsoft/WSL be built on macOS?
+- Answer: no. The build requires Windows, Visual Studio 2022, CMake 3.25+, Developer Mode (or administrator rights) and the WiX tool; the output is wsl.msi.
+- Modifying the code does not make sense either: the Windows side relies on COM, a Windows service, HCS (the Hyper-V API) and hvsocket. None of these exist on macOS.
+- In this variant, the Linux part of WSL (init, gns, plan9) is only for reading. It is written for Linux, so the FreeBSD agent has to be written from scratch (an inference; the code was not checked from this angle).
+- FreeBSD can be run inside WSL 2 on Windows. The experimental project BalajeS/WSL-For-FreeBSD does this. Networking and process management are work in progress there.
+- WSL 1 cannot be ported: it runs in the Windows kernel (the Lxcore.sys driver), not in a virtual machine. Microsoft has not opened the source of that driver (as of 2025-05-19).
+
+## Decisions
+
+| Decision | Choice | Rationale |
+| --- | --- | --- |
+| Project name | bsdbox (decided 2026-12-29) | Short, convenient as a command, does not contain "WSL", "Windows" or "FreeBSD" |
+| Language on the macOS side | Swift | Virtualization.framework is an API for Swift and Objective-C, with no intermediate layer |
+| Hardware | A Mac with Apple Silicon | The FreeBSD image must be arm64 (in the file name: arm64-aarch64) |
+| Virtualization API | Virtualization.framework | Apple's built-in API for virtual machines |
+| Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
+| FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
+| Tools | Command Line Tools | Full Xcode is not needed for building and signing |
+| Language of the FreeBSD agent | Undecided | It may be different from Swift |
+
+**Version comparison** (checked in the FreeBSD source code, branches releng/15.1, releng/15.2 and main):
+
+| Fix relevant to an Apple virtual machine | 15.1 | 15.2 | 16.0-CURRENT |
+| --- | --- | --- | --- |
+| Network: retry without the features that Apple's device rejects | no | yes | yes |
+| virtio serial port as the system console | no | no | yes (since 2026-12-15) |
+| Login on the serial port enabled by default in `/etc/ttys` | no | no | yes (since 2026-12-15) |
+| Fix for the virtio-gpu graphics driver hang | no | no | no |
+
+Drawback of the snapshot: it is a development version, it may have bugs, and it is slower because the kernel has diagnostic checks enabled (WITNESS). The server shows only the last two snapshots, so the downloaded file is worth keeping. Fallback: 15.2-RELEASE (released 2026-12-15, supported until 2027-09-30). In that case, the ttyV0.0 port has to be added to `/etc/ttys` manually, for example through the BASIC-CLOUDINIT image and an additional configuration disk named cidata (an inference, not tested).
+
+## Windows → macOS counterparts
+
+| WSL (Windows) | macOS | Status on the FreeBSD side |
+| --- | --- | --- |
+| HCS | Virtualization.framework | The virtio disk and network drivers are in the kernel |
+| hvsocket | virtio-vsock | No driver. Instead: a second virtio serial port |
+| COM + Windows service | XPC + launchd | Not applicable |
+| drvfs (files) | virtiofs | No driver. Instead: code from review, or NFS |
+
+## Does FreeBSD boot in Virtualization.framework
+
+Sources report different results. They differ in FreeBSD version, macOS version and the set of devices in the machine.
+
+| Source | FreeBSD | macOS | Result |
+| --- | --- | --- | --- |
+| FreeBSD-vz (networkextension) | 16.0-CURRENT, patched kernel without the virtio-gpu driver | not stated | Works: console in the terminal, network, SSH |
+| tjfontaine | 16.0-CURRENT from July, modified kernel and settings | 27.0, beta version | Works: disk, network, serial port, shutdown |
+| MacVisor (paid program) | 15.1, unmodified kernel, custom boot settings | 27 | Works according to the vendor |
+| PR 2607 (vsock driver) | 15.1 with added drivers | 27, Mac M1 | Works according to the author: Podman runs containers |
+| D46296, tester of the virtiofs driver | 16.0-CURRENT, snapshot from 2026-07-13, added modules | not stated | Works according to the tester, who did not give the machine settings |
+| tjfontaine | 15.0 and 15.1, unmodified installation discs | 27.0, beta version | Does not boot: stops after the boot loader |
+| nextbsd | 16.0-CURRENT, snapshot from 2026-08-04, unmodified, with a graphics device | 26.5.2 | Does not boot: two processors busy at 199% |
+| nextbsd | nextbsd's own kernel, without a graphics device | 26.5.2 | Does not boot: no console or network, cause unknown |
+| ryanparsa/vz, issue 37 | 15.0, unmodified BASIC-CLOUDINIT image, with a display | not stated | Does not boot: stops after the boot loader |
+| Lima, freebsd-15 template | 15.1 | not stated | Comment in the file: "Apparently does not boot with vz" |
+
+The best-documented cause: the virtio-gpu driver in FreeBSD sends commands to Apple's graphics device too early and waits for a response forever. In the three working cases with a documented configuration (FreeBSD-vz, tjfontaine, MacVisor), this driver was removed, fixed or disabled.
+
+Conclusions for stage 1:
+
+- Keep the graphics device in the machine, but disable its driver in FreeBSD. The device gives the boot loader a display. FreeBSD-vz and MacVisor do this. The only documented boot without a graphics device (nextbsd) failed.
+- The setting `hint.vtgpu.0.disabled=1` disables the driver. A test by tjfontaine confirmed this.
+- This setting can be supplied without modifying the system: loader.efi reads the file `/efi/freebsd/loader.env` from the EFI partition. The FreeBSD source code confirms this. The combination of the two has not been tested on a Mac.
+- Do not add a keyboard, mouse or USB disk. According to three sources, the USB controller ends in a machine crash.
+- Attach the disk as virtio (VZVirtioBlockDeviceConfiguration).
+- To begin with, use one serial port and no SPICE console.
+- Do not enable boot_verbose (detailed boot logs): according to FreeBSD-vz, the boot then hangs.
+- Do not use the disc1.iso installation disc: two sources report that its EFI partition cannot be read. The virtual machine image (.raw) works with Apple's EFI.
+- I did not find a test of exactly this combination: an unmodified December snapshot with the driver disabled through loader.env. The outcome of stage 1 is therefore uncertain.
+
+## Stages
+
+| # | Stage | WSL counterpart | What "done" looks like |
+| --- | --- | --- | --- |
+| 1 | Run FreeBSD in a VM | WslCoreVm | The login: prompt from FreeBSD appears in the terminal |
+| 2 | FreeBSD agent + second virtio serial port | mini_init + hvsocket | The host sends ping, the agent answers pong |
+| 3 | Running commands from macOS | wsl.exe | `bsdbox ls /` lists the FreeBSD directories |
+| 4 | File sharing | drvfs | A file from macOS is visible in FreeBSD under /mnt/mac |
+| 5 | Network and port forwarding | localhost (ports); gns sets IP addresses, routes and DNS | `curl localhost:8080` on macOS reaches a server in FreeBSD |
+| 6 | Background process managing the VM | wslservice.exe | The VM keeps running after the terminal is closed |
+| 7 | Importing a FreeBSD system from base.txz | `wsl --import` | `bsdbox import base.txz` creates a working jail |
+
+The order is recommended, but not every stage needs the previous one. Example: NFS (stage 4) is mounted with the mount command in FreeBSD, without stage 3. Stages 1–3 already give a usable result.
+
+**Stage 1:** the serial port driver (virtio_console) is a module, not part of the kernel. FreeBSD loads it automatically (devmatch), but only while services are starting. To see kernel logs as well, add `virtio_console_load="YES"` to `/boot/loader.conf` after the first login. The earliest messages will still be visible only with the dmesg command. Boot loader text goes to the machine's display, not to the serial port.
+
+**Stage 2:** the second serial port will be visible in FreeBSD as `/dev/ttyV1.0`. The QEMU agent in MacVisor works this way; MacVisor's own agent uses a third port, `/dev/ttyV2.0`. A port is a single stream of bytes, so with several commands at once you have to mark which bytes belong to which command yourself. A virtio-vsock driver exists as a proposal (PR 2607, open). The review is in progress, and the reviewer has their own, partly similar work, so the code may change. Using it requires building FreeBSD from modified source code.
+
+**Stage 4:** Virtualization.framework shares directories only through virtiofs. There are two options:
+
+- Build the virtiofs driver from reviews D46295 and D46296 plus the fix D55047. Two people confirmed that it works on FreeBSD arm64 in Virtualization.framework: a tester on 2026-07-19 (reading and writing in both directions) and the author of PR 2607 (directories in Podman on a Mac M1). The author considered the code ready on 2026-07-20, but reviews D46295 and D46296 still have the status "Needs Review".
+- Use NFS: the client is in the GENERIC kernel, and macOS is the server. Not tested. I did not confirm in sources that the NFS server works in macOS 27.
+
+**Stage 5:** the VZNATNetworkDeviceAttachment class has no port forwarding settings, so forwarding has to be written. A possible approach: a macOS program listens on localhost and connects over TCP to the machine's IP address, which the agent supplies (an inference, not tested). macOS may then require "Local Network" permission; MacVisor needs it for SSH when its agent is not running. Temporary approach: `ssh -L`. Custom networks through vmnet require the com.apple.vm.networking entitlement, which Apple grants on request.
+
+**Stage 7:** distributions in WSL 2 run in one machine and share a kernel. A jail works similarly. Limitation: the FreeBSD version in the jail cannot be newer than the version in the machine. This stage does not cover an ordinary Linux distribution from a .tar.
+
+## Stage 1 in steps
+
+1. DONE. Environment: macOS 27.2.1, arm64 (Apple M1), Swift 6.4.2, Command Line Tools installed
+2. Download the FreeBSD arm64 image: the file with arm64-aarch64-ufs in its name and the ending raw.xz (about 625 MB), and the CHECKSUM.SHA256 file; compare the checksum
+3. Extract the image to a .raw file and add the file `/efi/freebsd/loader.env` to its EFI partition, with one line: `hint.vtgpu.0.disabled=1`
+4. Create the Swift project
+5. Code: VM configuration and start: VZGenericPlatformConfiguration, VZEFIBootLoader with a VZEFIVariableStore file (EFI settings), virtio disk, NAT network, one serial port, graphics device (VZVirtioGraphicsDeviceConfiguration), no USB
+6. Sign the program and run it
+
+Step 1 was checked on 2026-12-29 with the commands `xcode-select -p`, `sw_vers`, `uname -m` and `swift --version`. It is the same as in the Linux plan. Step 2 is next.
+
+**Disk space:** estimated need: .xz file 0.6 GB + extracted image up to 6.4 GB (5120 MiB file system + 1024 MiB swap, values from release/Makefile.vm), about 7 GB in total. The image files are not stored in the git repository.
+
+## Building and signing
+
+No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each run is therefore three commands (to be wrapped in one script):
+
+1. swift build
+2. `codesign -s - -f --entitlements file.entitlements program`
+3. run the program file
+
+- `-s -` means an ad hoc signature, that is, without a certificate and without an Apple developer account.
+- The .entitlements file must contain com.apple.security.virtualization set to true.
+- Editor: any, for example VS Code with the Swift extension. Debugger: lldb in the terminal.
+
+## Verified on 2026-12-29
+
+Carried over from the Linux plan (not checked again):
+
+- An ad hoc signature with com.apple.security.virtualization works locally: tested on this Mac, an error without the entitlement, validate OK with it.
+- Command Line Tools contain the Swift compiler, swift build, the macOS SDK with Virtualization.framework, and lldb. The codesign command is part of macOS (/usr/bin/codesign).
+
+Checked in sources for FreeBSD:
+
+- VZEFIBootLoader requires macOS 13 or later: Apple documentation.
+- The arm64 images for 15.2-RELEASE and the 16.0-CURRENT snapshot from 2026-12-28 are on the FreeBSD server.
+- The FreeBSD code (main branch from 2026-12-29) has no virtio-vsock or virtiofs driver.
+- The virtio disk, network and bus drivers are in the arm64 GENERIC kernel; virtio_console is a module.
+- Both console fixes from 2026-12-15 are in the code history of the 2026-12-21 snapshot, and therefore also in the newer one.
+
+## To be verified
+
+- Whether the 16.0-CURRENT snapshot boots on this Mac: not tested. This is the first risk of the whole variant.
+- Whether macOS will open the image's EFI partition for writing, to add loader.env: not tested.
+- How to log in to the image for the first time: the 15.2 release page gives no account or password for the virtual machine images. Possible solution: the BASIC-CLOUDINIT image and a cidata disk on which the account and password are set (described in the nuageinit manual, not tested).
+- Whether port forwarding over TCP to the machine's address works: not tested.
+- Which stage 4 method works reliably on macOS 27: not tested.
+- How much space the jail from stage 7 will take. The base.txz file for 15.2 alone is 156 MB before extraction.
+- Duration of stage 1: unknown.
+
+## Licenses
+
+- The WSL code is under the MIT license: it may be read, copied, modified and published.
+- When copying WSL code, keep the notice Copyright (c) Microsoft Corporation and the text of the MIT license, for example in THIRD_PARTY_NOTICES.md.
+- The MIT license in WSL gives no right to Microsoft's names and logos. The project name should not contain "WSL" or "Windows"; the chosen name, bsdbox, contains neither.
+- FreeBSD is under the BSD license: it may be copied, modified and distributed if the copyright notice and license text are kept. Some components have other licenses. It is simpler not to add the image to the repo and to download it separately.
+- The name "FreeBSD" is a trademark. The FreeBSD Foundation's rules prohibit using it in a product name. It is allowed to write that a product contains the FreeBSD system.
+- BalajeS/WSL-For-FreeBSD: the repository contains an MIT license file, but the README says "TBD" (to be determined). Ask the author before copying code.
+
+## Existing alternatives
+
+Lima (Apache-2.0) has supported FreeBSD experimentally since version 2.1, but through QEMU, not through Virtualization.framework. Directory sharing works from FreeBSD 15.1. There is no automatic port forwarding.
+
+MacVisor (paid, 30-day trial) runs FreeBSD 15.1 through Virtualization.framework on macOS 27. It has no shared folders.
+
+FreeBSD-vz (networkextension) is a small Swift program that runs FreeBSD in Virtualization.framework with a console in the terminal. It does almost the same as stage 1, so it is good code to read. The repository contains no license file, so do not copy the code. It requires a kernel with its own patches.
+
+apple/container runs Linux containers, so it is not an alternative in this variant.
+
+## Sources
+
+FreeBSD:
+
+- Releases and support: https://www.freebsd.org/releases/ (read a summary of the page)
+- Source code: https://github.com/freebsd/freebsd-src (checked the virtio driver files, the arm64 kernel configuration, sbin/init/ttys and release/Makefile.vm)
+- Fixes: console f434edb4e, port in ttys e5c9a6676, network 5481c2d3a (commit numbers in that repository)
+- 15.2 images: https://download.freebsd.org/releases/VM-IMAGES/15.2-RELEASE/aarch64/Latest/ (read the file list)
+- Snapshot: https://download.freebsd.org/snapshots/VM-IMAGES/16.0-CURRENT/aarch64/20261228/ (read the file list)
+- vsock driver: https://github.com/freebsd/freebsd-src/pull/2607 (read the whole discussion and the change descriptions)
+- virtiofs driver: https://reviews.freebsd.org/D46296 and https://reviews.freebsd.org/D46295 (read the whole discussions; the code was not read)
+- Jail: https://docs.freebsd.org/en/books/handbook/jails/ (read a fragment)
+- The FreeBSD name: https://freebsdfoundation.org/legal/trademark-usage-terms-and-conditions/ (read in full)
+
+Booting FreeBSD on a Mac:
+
+- https://github.com/networkextension/FreeBSD-vz (read the description in the README)
+- https://github.com/tjfontaine/freebsd-apple-virtualization (read the device layout description, the investigation report and a large part of the test log)
+- https://github.com/nextbsd/nextbsd-kernel/pull/72 (read in full, together with the descriptions of the later changes 73 and 74)
+- https://pkgdemon.github.io/nextbsd-apple-virtualization-plan.html (read in full)
+- https://scaleninja.com/docs/macvisor/freebsd/ and https://scaleninja.com/macvisor/freebsd/ (read in full; vendor pages)
+- https://github.com/ryanparsa/vz/issues/37 (read in full)
+- https://github.com/lima-vm/lima (read the template and the page about FreeBSD)
+- https://github.com/BalajeS/WSL-For-FreeBSD (read the repository's main page)
+- NFS on macOS 26: https://discussions.apple.com/thread/256196701 (unavailable: redirects to the Apple Support home page; the information was removed from the plan)
+
+Apple and Microsoft, read for this variant:
+
+- https://developer.apple.com/documentation/virtualization/vzefibootloader
+- https://developer.apple.com/documentation/virtualization/vzlinuxbootloader
+- https://developer.apple.com/documentation/virtualization/vznatnetworkdeviceattachment
+- https://developer.apple.com/documentation/virtualization/vzdirectorysharingdeviceconfiguration
+- https://developer.apple.com/documentation/virtualization/vzgenericplatformconfiguration
+- https://developer.apple.com/documentation/virtualization/vzvirtioblockdeviceconfiguration
+- https://developer.apple.com/documentation/virtualization/vzvirtiographicsdeviceconfiguration
+- https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.vm.networking
+- https://learn.microsoft.com/en-us/windows/wsl/about (read a fragment: shared kernel of distributions)
+
+Carried over from the Linux plan, not read again:
+
+- https://github.com/microsoft/WSL and its LICENSE file
+- https://wsl.dev/dev-loop/ and https://wsl.dev/technical-documentation/
+- https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.virtualization
+- https://forums.swift.org/t/is-it-possible-to-codesign-cli-applications-as-part-of-swift-run/83478
+- https://blogs.windows.com/windowsdeveloper/2025/05/19/the-windows-subsystem-for-linux-is-now-open-source/
