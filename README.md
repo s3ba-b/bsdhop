@@ -6,7 +6,7 @@ This is a learning project, not a replacement for existing tools.
 
 ## Status
 
-Stages 1 and 2 of 7 are done: the program boots a FreeBSD 16.0-CURRENT image, connects its serial console to the terminal, and exchanges messages with an agent in FreeBSD. Running single commands from macOS does not work yet.
+Stages 1 to 3 of 7 are done: the program boots a FreeBSD 16.0-CURRENT image, and commands typed in macOS run in it. File sharing, port forwarding and a background process are still missing.
 
 The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/plan.md).
 
@@ -21,13 +21,31 @@ FreeBSD disk images are not stored in this repository. They are downloaded separ
 
 ## Running
 
-The image needs one change before the first start: a file `/efi/freebsd/loader.env` on its EFI partition with the line `hint.vtgpu.0.disabled=1`. Without it, FreeBSD stops during boot. See stage 1 in the plan.
+The image needs one change before the first start: a file `/efi/freebsd/loader.env` on its EFI partition with the line `hint.vtgpu.0.disabled=1`. Without it, FreeBSD stops during boot. See stage 1 in the plan. Commands also need the agent, see below.
+
+Build the program:
 
 ```sh
-scripts/run.sh images/freebsd.raw
+scripts/build.sh
 ```
 
-Log in as `root` (the image has no password). `shutdown -p now` shuts the machine down; Ctrl-] stops it immediately, like cutting the power.
+Start FreeBSD in one terminal window and wait for the message "ready for commands":
+
+```sh
+bin/bsdbox start images/freebsd.raw
+```
+
+Run commands in another window:
+
+```sh
+bin/bsdbox ls /
+bin/bsdbox sh -c 'ls /etc | wc -l'
+bin/bsdbox shutdown -p now
+```
+
+Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdbox itself. Commands run as root, without a terminal, so full-screen programs such as `vi` do not work yet.
+
+The first window shows the FreeBSD console. Log in there as `root` (the image has no password). Ctrl-] stops the machine immediately, like cutting the power.
 
 ## Installing the agent
 
@@ -47,8 +65,4 @@ The agent is a small Rust program that runs in FreeBSD and talks to macOS over a
 
 After changing the agent, repeat only `build-agent.sh`, `sync-image.sh` and step 4.
 
-To test it, run the command below. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down.
-
-```sh
-scripts/run.sh --ping images/freebsd.raw
-```
+To test the connection, shut the machine down and run `bin/bsdbox --ping images/freebsd.raw`. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down. To test commands, start the machine and run `scripts/test-commands.sh`.

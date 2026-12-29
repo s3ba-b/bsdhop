@@ -3,6 +3,7 @@
 ._*
 
 # Build output
+bin/
 .build/
 agent/target/
 

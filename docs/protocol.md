@@ -1,0 +1,34 @@
+# Protocol
+
+The same frames are used in two places: on the serial port between macOS and the agent, and on the Unix socket between `bsdbox <command>` and `bsdbox start`.
+
+| Field | Size | Meaning |
+| --- | --- | --- |
+| Magic | 2 bytes | `B5 DB`. After lost or foreign bytes, the receiver looks for the next magic |
+| Kind | 1 byte | See below |
+| Id | 4 bytes, big-endian | Which command the frame belongs to; 0 if none. Always 0 on the socket, where one connection is one command |
+| Length | 4 bytes, big-endian | Size of the payload, at most 65536 |
+| Payload | Length bytes | Depends on the kind |
+
+| Kind | Name | Direction | Payload |
+| --- | --- | --- | --- |
+| 01 | exec | to agent | The program and its arguments, each followed by a zero byte; at most 16384 bytes |
+| 02 | stdin | to agent | Input for the command; empty means end of input |
+| 03 | signal | to agent | Signal number, 1 byte. Sent to the command's process group |
+| 04 | credit | both | Number of bytes consumed, 4 bytes |
+| 05 | ping | to agent | Empty |
+| 06 | shutdown | to agent | Empty |
+| 11 | hello | from agent | Protocol version, 1 byte. Sent when the agent starts |
+| 12 | pong | from agent | Protocol version, 1 byte |
+| 13 | stdout | from agent | Output of the command |
+| 14 | stderr | from agent | Error output of the command |
+| 15 | exit | from agent | Exit code, 1 byte; 128 + signal number if a signal ended the command |
+| 16 | failed | from agent | Exit code, 1 byte, then a message. The command did not start or was lost |
+| 18 | received | from agent | Size of the frame just read, 4 bytes. Not sent for ping |
+
+## Flow control
+
+Without limits, a fast sender would lose data or fill the memory of the receiver.
+
+- **Each command:** at most 65536 bytes of input and 65536 bytes of output may be waiting. The receiver reports consumed bytes with `credit`. A command whose output nobody reads is paused, and other commands keep working.
+- **The serial port, towards FreeBSD:** a FreeBSD terminal device drops input when its buffer is full. The size of the buffer depends on the speed of the port, although a virtio port has no real speed: 1920 bytes by default, and 23040 bytes at 115200 baud, which the agent sets. Higher speeds are reduced to 115200. `pstat -t` shows the size in the column INQ. macOS therefore keeps at most 16384 bytes on the way and waits for `received`.

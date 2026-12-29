@@ -1,0 +1,124 @@
+import Foundation
+
+/// Runs one command through `bsdbox start`, like `ssh host command`.
+///
+/// One thread reads the standard input, and the calling thread writes the output.
+final class CommandClient: @unchecked Sendable {
+    /// The exit code for errors of bsdbox itself, as in ssh.
+    static let ownError: Int32 = 255
+
+    private let socket: Int32
+    private let writeLock = NSLock()
+    /// Guards `inputCredit`.
+    private let credit = NSCondition()
+    private var inputCredit = Frame.window
+    private var signals: [any DispatchSourceSignal] = []
+
+    private init(socket: Int32) { self.socket = socket }
+
+    static func run(_ words: [String]) -> Never {
+        let payload = words.flatMap { (word: String) -> [UInt8] in Array(word.utf8) + [0] }
+        guard payload.count <= Frame.maxExec else { fail("the command is too long") }
+        guard let socket = CommandSocket.connect() else {
+            fail("no machine is running; start it with: bsdbox start <disk-image.raw>")
+        }
+        let client = CommandClient(socket: socket)
+        client.send(Frame(kind: .exec, payload: payload))
+        client.forwardSignals()
+        Thread.detachNewThread { client.forwardInput() }
+        client.receive()
+    }
+
+    private static func fail(_ message: String) -> Never {
+        report(message)
+        exit(ownError)
+    }
+
+    private static func report(_ message: String) {
+        FileHandle.standardError.write(Data("bsdbox: \(message)\n".utf8))
+    }
+
+    private func send(_ frame: Frame) {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        // If this fails, the connection is lost, and receive() reports it.
+        _ = Self.writeAll(Array(frame.encoded), to: socket)
+    }
+
+    private static func writeAll(_ bytes: [UInt8], to descriptor: Int32) -> Bool {
+        var offset = 0
+        while offset < bytes.count {
+            let count = bytes[offset...].withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { return false }
+            offset += count
+        }
+        return true
+    }
+
+    /// Ctrl-C and similar go to the command. bsdbox ends when the command does.
+    private func forwardSignals() {
+        for number in [SIGINT, SIGTERM, SIGQUIT, SIGHUP] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            source.setEventHandler { [self] in
+                send(Frame(kind: .signal, payload: [UInt8(number)]))
+            }
+            source.resume()
+            signals.append(source)
+        }
+    }
+
+    private func forwardInput() {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            credit.lock()
+            while inputCredit == 0 { credit.wait() }
+            let allowed = min(buffer.count, inputCredit)
+            credit.unlock()
+
+            let count = read(STDIN_FILENO, &buffer, allowed)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { break }
+            credit.lock()
+            inputCredit -= count
+            credit.unlock()
+            send(Frame(kind: .stdin, payload: Array(buffer.prefix(count))))
+        }
+        send(Frame(kind: .stdin))
+    }
+
+    private func receive() -> Never {
+        var decoder = FrameDecoder()
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let count = read(socket, &buffer, buffer.count)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { Self.fail("lost the connection to the machine") }
+            for frame in decoder.push(buffer.prefix(count)) { handle(frame) }
+        }
+    }
+
+    private func handle(_ frame: Frame) {
+        switch frame.kind {
+        case .stdout, .stderr:
+            // If our output is a closed pipe, SIGPIPE ends the program here,
+            // and `bsdbox start` tells the command.
+            let descriptor = frame.kind == .stdout ? STDOUT_FILENO : STDERR_FILENO
+            guard Self.writeAll(frame.payload, to: descriptor) else { exit(Self.ownError) }
+            send(.credit(frame.payload.count))
+        case .credit:
+            credit.lock()
+            inputCredit += frame.number
+            credit.signal()
+            credit.unlock()
+        case .exit:
+            exit(Int32(frame.payload.first ?? 255))
+        case .failed:
+            Self.report(String(decoding: frame.payload.dropFirst(), as: UTF8.self))
+            exit(Int32(frame.payload.first ?? 255))
+        default:
+            break
+        }
+    }
+}

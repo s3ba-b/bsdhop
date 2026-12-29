@@ -1,0 +1,61 @@
+import Foundation
+
+/// The Unix socket between `bsdbox start` and `bsdbox <command>`.
+enum CommandSocket {
+    static let directory = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("bsdbox")
+    static let path = directory.appendingPathComponent("bsdbox.sock").path
+
+    /// Connects to a running `bsdbox start`, or returns nil if there is none.
+    static func connect() -> Int32? {
+        withSocket { Darwin.connect($0, $1, $2) }
+    }
+
+    /// Creates the socket. Only the current user can open its directory.
+    static func listen() throws -> Int32 {
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        guard chmod(directory.path, 0o700) == 0 else { throw currentError() }
+        unlink(path)
+        guard let descriptor = withSocket({ Darwin.bind($0, $1, $2) }) else { throw currentError() }
+        guard Darwin.listen(descriptor, 16) == 0 else { throw currentError() }
+        return descriptor
+    }
+
+    static func currentError() -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    private static func withSocket(
+        _ body: (Int32, UnsafePointer<sockaddr>, socklen_t) -> Int32
+    ) -> Int32? {
+        var address = sockaddr_un()
+        let capacity = MemoryLayout.size(ofValue: address.sun_path)
+        guard path.utf8.count < capacity else {
+            errno = ENAMETOOLONG
+            return nil
+        }
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { return nil }
+        // A lost connection should be an error, not a signal that ends the program.
+        var on: Int32 = 1
+        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout.size(ofValue: on)))
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                body(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard result == 0 else {
+            let error = errno
+            close(descriptor)
+            errno = error
+            return nil
+        }
+        return descriptor
+    }
+}

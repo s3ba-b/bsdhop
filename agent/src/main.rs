@@ -1,17 +1,54 @@
 //! The bsdbox agent. It runs in FreeBSD and answers the macOS host over the
 //! second virtio serial port.
 //!
-//! Protocol for stage 2, one word per line:
-//! - `ping`: the agent answers `pong`
-//! - `shutdown`: the agent shuts FreeBSD down, without an answer
+//! It runs commands for the host. The protocol is described in docs/protocol.md.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Command, ExitCode};
 
+mod frame;
+mod session;
+
 const PORT: &str = "/dev/ttyV1.0";
+
+/// FreeBSD sizes the input buffer of the port by its speed: 115200 / 5 = 23040
+/// bytes. The default speed gives only 1920 bytes, and higher ones are reduced
+/// to this one. The host relies on this size, see docs/protocol.md.
+const SPEED: libc::speed_t = 115_200;
+
+/// Turns off the kernel's debugger shortcuts on console ports.
+///
+/// FreeBSD-CURRENT treats every virtio port as a console. The bytes CR ~ Ctrl-B,
+/// CR ~ Ctrl-P and CR ~ Ctrl-R in the input then stop, crash or restart the
+/// whole system, and any file sent to a command may contain them.
+#[cfg(target_os = "freebsd")]
+fn disable_debugger_shortcuts() -> io::Result<()> {
+    let off: libc::c_int = 0;
+    // SAFETY: the name is a C string, and the new value is a c_int of the given size.
+    check(unsafe {
+        libc::sysctlbyname(
+            c"debug.kdb.alt_break_to_debugger".as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            (&raw const off).cast(),
+            size_of_val(&off),
+        )
+    })
+    .or_else(|error| match error.raw_os_error() {
+        // A kernel without the debugger does not have the setting.
+        Some(libc::ENOENT) => Ok(()),
+        _ => Err(error),
+    })
+}
+
+/// Tests run on macOS, which has no such shortcuts.
+#[cfg(not(target_os = "freebsd"))]
+fn disable_debugger_shortcuts() -> io::Result<()> {
+    Ok(())
+}
 
 /// Opens the port and switches it to raw mode, so that FreeBSD neither echoes
 /// nor rewrites the bytes.
@@ -31,7 +68,12 @@ fn open_port(path: &str) -> io::Result<File> {
         check(libc::tcgetattr(fd, &mut settings))?;
         libc::cfmakeraw(&mut settings);
         settings.c_cflag |= libc::CLOCAL;
+        check(libc::cfsetspeed(&mut settings, SPEED))?;
         check(libc::tcsetattr(fd, libc::TCSAFLUSH, &settings))?;
+        check(libc::tcgetattr(fd, &mut settings))?;
+        if libc::cfgetispeed(&settings) != SPEED {
+            return Err(io::Error::other("cannot set the port speed"));
+        }
 
         let flags = libc::fcntl(fd, libc::F_GETFL);
         check(flags)?;
@@ -44,47 +86,19 @@ fn check(result: libc::c_int) -> io::Result<()> {
     if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
-/// Handles lines from the host until the port is closed. Ignores unknown lines.
-fn serve(
-    input: impl BufRead,
-    mut output: impl Write,
-    mut shut_down: impl FnMut() -> io::Result<()>,
-) -> io::Result<()> {
-    for line in input.split(b'\n') {
-        match line?.as_slice() {
-            b"ping" => output.write_all(b"pong\n")?,
-            b"shutdown" => shut_down()?,
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
 fn shut_down() -> io::Result<()> {
     Command::new("/sbin/shutdown").args(["-p", "now"]).status().map(drop)
 }
 
 fn main() -> ExitCode {
-    let result = open_port(PORT).and_then(|port| serve(BufReader::new(&port), &port, shut_down));
+    let result = disable_debugger_shortcuts().and_then(|()| open_port(PORT)).and_then(|port| {
+        let output = port.try_clone()?;
+        session::serve(port, output, shut_down)
+    });
     match result {
         Ok(()) => eprintln!("bsdbox-agent: {PORT} was closed"),
         Err(error) => eprintln!("bsdbox-agent: {PORT}: {error}"),
     }
     // daemon(8) starts the agent again.
     ExitCode::FAILURE
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn handles_known_lines_only() {
-        let mut output = Vec::new();
-        let mut shutdowns = 0;
-        let input = &b"noise\nping\npin\nping\nshutdown\n"[..];
-        serve(input, &mut output, || { shutdowns += 1; Ok(()) }).unwrap();
-        assert_eq!(output, b"pong\npong\n");
-        assert_eq!(shutdowns, 1);
-    }
 }

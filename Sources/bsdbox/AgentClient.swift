@@ -1,24 +1,36 @@
 import Foundation
 
 /// Talks to the agent in FreeBSD over the second serial port.
-///
-/// The protocol is described in agent/src/main.rs.
 @MainActor
 final class AgentClient {
     /// The machine's ends of the port.
     let machineInput: FileHandle
     let machineOutput: FileHandle
 
+    private(set) var isReady = false
+    /// Called with every frame that belongs to a command.
+    var onFrame: (@MainActor (Frame) -> Void)?
+    /// Called when the agent has started again and forgotten its commands.
+    var onRestart: (@MainActor () -> Void)?
+
+    /// FreeBSD drops input when its buffer is full, so only this many bytes
+    /// may be on the way to the agent. The buffer holds 23040 bytes.
+    private static let maxInFlight = 16384
+    private var inFlight = 0
+    private var queue: [Frame] = []
+
     private let toAgent = Pipe()
     private let fromAgent = Pipe()
+    private let writer: DispatchIO
     private let source: any DispatchSourceRead
-    private var received: [UInt8] = []
-    private var timer: Timer?
-    private var onPong: (@MainActor () -> Void)?
+    private var decoder = FrameDecoder()
 
     init() {
         machineInput = toAgent.fileHandleForReading
         machineOutput = fromAgent.fileHandleForWriting
+        writer = DispatchIO(
+            type: .stream, fileDescriptor: toAgent.fileHandleForWriting.fileDescriptor,
+            queue: .main, cleanupHandler: { _ in })
         source = DispatchSource.makeReadSource(
             fileDescriptor: fromAgent.fileHandleForReading.fileDescriptor, queue: .main)
         source.setEventHandler { [weak self] in
@@ -27,47 +39,61 @@ final class AgentClient {
         source.resume()
     }
 
-    /// Sends `ping` every second until the agent answers.
-    /// Pings sent before the agent has started are lost, so one is not enough.
-    func waitForPong(timeout: TimeInterval, completion: @escaping @MainActor (Bool) -> Void) {
-        let deadline = Date(timeIntervalSinceNow: timeout)
-        onPong = { [weak self] in
-            self?.finishWaiting()
-            completion(true)
+    /// Pings every second until the agent answers. Pings sent before the agent
+    /// has started are lost, so one is not enough.
+    func waitUntilReady(timeout: Duration) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while !isReady, clock.now < deadline {
+            write(Frame(kind: .ping))
+            try? await Task.sleep(for: .seconds(1))
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if Date() > deadline {
-                    self.finishWaiting()
-                    completion(false)
-                } else {
-                    self.toAgent.fileHandleForWriting.write(Data("ping\n".utf8))
-                }
-            }
+        return isReady
+    }
+
+    /// Sends a frame, or queues it until the agent has read the earlier ones.
+    func send(_ frame: Frame) {
+        queue.append(frame)
+        flush()
+    }
+
+    private func flush() {
+        while let next = queue.first, inFlight == 0 || inFlight + next.size <= Self.maxInFlight {
+            queue.removeFirst()
+            inFlight += next.size
+            write(next)
         }
     }
 
-    /// Asks the agent to shut FreeBSD down.
-    func sendShutdown() {
-        toAgent.fileHandleForWriting.write(Data("shutdown\n".utf8))
-    }
-
-    private func finishWaiting() {
-        timer?.invalidate()
-        timer = nil
-        onPong = nil
+    private func write(_ frame: Frame) {
+        let data = frame.encoded.withUnsafeBytes { DispatchData(bytes: $0) }
+        writer.write(offset: 0, data: data, queue: .main) { _, _, _ in }
     }
 
     private func readAvailable() {
-        var buffer = [UInt8](repeating: 0, count: 4096)
+        var buffer = [UInt8](repeating: 0, count: 65536)
         let count = read(fromAgent.fileHandleForReading.fileDescriptor, &buffer, buffer.count)
         guard count > 0 else { return source.cancel() }
-        received += buffer.prefix(count)
-        while let end = received.firstIndex(of: UInt8(ascii: "\n")) {
-            let line = received[..<end]
-            if line.elementsEqual("pong".utf8) { onPong?() }
-            received.removeSubrange(...end)
+        for frame in decoder.push(buffer.prefix(count)) { handle(frame) }
+    }
+
+    private func handle(_ frame: Frame) {
+        switch frame.kind {
+        case .hello, .pong:
+            guard frame.payload.first == Frame.version else {
+                return log("the agent uses another protocol version; install it again")
+            }
+            if frame.kind == .hello, isReady {
+                inFlight = 0
+                queue.removeAll()
+                onRestart?()
+            }
+            isReady = true
+        case .received:
+            inFlight = max(0, inFlight - frame.number)
+            flush()
+        default:
+            onFrame?(frame)
         }
     }
 }

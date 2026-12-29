@@ -28,13 +28,28 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
     }
 }
 
-var arguments = Array(CommandLine.arguments.dropFirst())
-let pingOnly = arguments.first == "--ping"
-if pingOnly { arguments.removeFirst() }
-guard arguments.count == 1, !arguments[0].hasPrefix("-") else {
-    log("usage: bsdbox [--ping] <disk-image.raw>")
+let usage = """
+    usage: bsdbox start <disk-image.raw>    start FreeBSD in this terminal window
+           bsdbox [--] <command> [argument ...]  run a command in the started FreeBSD
+           bsdbox --ping <disk-image.raw>   check that the agent answers
+    """
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let mode = arguments.first ?? ""
+let startsMachine = mode == "start" || mode == "--ping"
+if ["-h", "--help"].contains(mode) {
+    print(usage)
+    exit(0)
+}
+if !startsMachine, !arguments.isEmpty, mode == "--" ? arguments.count > 1 : !mode.hasPrefix("-") {
+    CommandClient.run(mode == "--" ? Array(arguments.dropFirst()) : arguments)
+}
+guard startsMachine, arguments.count == 2 else {
+    FileHandle.standardError.write(Data((usage + "\n").utf8))
     exit(2)
 }
+let pingOnly = mode == "--ping"
+let image = URL(fileURLWithPath: arguments[1])
 
 /// The exit code to use when FreeBSD shuts down.
 var exitCode: Int32 = 0
@@ -48,13 +63,28 @@ let agent = AgentClient()
 let machine: VZVirtualMachine
 do {
     machine = VZVirtualMachine(configuration: try makeConfiguration(
-        image: URL(fileURLWithPath: arguments[0]),
+        image: image,
         console: (keyboard.fileHandleForReading, consoleOutput),
         agent: (agent.machineInput, agent.machineOutput)
     ))
 } catch {
     log("cannot configure the machine: \(error)")
     exit(1)
+}
+
+var server: CommandServer?
+if !pingOnly {
+    if let other = CommandSocket.connect() {
+        close(other)
+        log("a machine is already running in another terminal window")
+        exit(1)
+    }
+    do {
+        server = try CommandServer(agent: agent)
+    } catch {
+        log("cannot open the socket for commands: \(error)")
+        exit(1)
+    }
 }
 
 let delegate = MachineDelegate()
@@ -76,7 +106,7 @@ func stopMachine() {
 /// because FreeBSD did not react to it (see stage 2 in docs/plan.md).
 @MainActor
 func shutDownMachine() {
-    agent.sendShutdown()
+    agent.send(Frame(kind: .shutdown))
     Task { @MainActor in
         try? await Task.sleep(for: .seconds(30))
         log("the machine did not shut down in time; stopping it")
@@ -86,19 +116,29 @@ func shutDownMachine() {
 
 /// Boots, waits for the agent's answer, prints it and shuts down.
 @MainActor
-func ping() {
+func ping() async {
     let started = Date()
     log("machine started; waiting for the agent")
-    agent.waitForPong(timeout: 60) { answered in
-        if answered {
-            print("pong")
-            log(String(format: "the agent answered after %.1f s", Date().timeIntervalSince(started)))
-        } else {
-            log("the agent did not answer in 60 s; stopping the machine")
-            exitCode = 1
-            return stopMachine()
-        }
-        shutDownMachine()
+    guard await agent.waitUntilReady(timeout: .seconds(60)) else {
+        log("the agent did not answer in 60 s; stopping the machine")
+        exitCode = 1
+        return stopMachine()
+    }
+    print("pong")
+    log(String(format: "the agent answered after %.1f s", Date().timeIntervalSince(started)))
+    shutDownMachine()
+}
+
+/// Connects the terminal with the FreeBSD console and accepts commands.
+@MainActor
+func start() async {
+    log("machine started; press Ctrl-] to stop it")
+    Terminal.enterRawMode()
+    input.resume()
+    if await agent.waitUntilReady(timeout: .seconds(60)) {
+        log("ready for commands from another terminal window, for example: bsdbox ls /")
+    } else {
+        log("the agent does not answer, so commands will not work; see README.md")
     }
 }
 
@@ -125,10 +165,9 @@ machine.start { result in
             log("cannot start the machine: \(error)")
             finish(1)
         }
-        if pingOnly { return ping() }
-        log("machine started; press Ctrl-] to stop it")
-        Terminal.enterRawMode()
-        input.resume()
+        Task { @MainActor in
+            if pingOnly { await ping() } else { await start() }
+        }
     }
 }
 

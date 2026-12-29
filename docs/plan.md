@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1 and 2 are done: FreeBSD boots on this Mac, and the agent in FreeBSD answers ping with pong; stage 3 is next
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–3 are done: FreeBSD boots on this Mac, and `bsdbox ls /` in a second terminal window lists its directories; stage 4 is next
 
 ## Goal
 
@@ -48,6 +48,7 @@ Write a macOS program that runs FreeBSD in a lightweight virtual machine and let
 | Virtualization API | Virtualization.framework | Apple's built-in API for virtual machines |
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
+| Where commands find the machine (until stage 6) | `bsdbox start` runs the machine in its own terminal window; commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
 | Language of the FreeBSD agent | Rust (decided 2026-12-29) | The compiler catches many memory errors. The agent is built on macOS for the target aarch64-unknown-freebsd |
 
@@ -148,7 +149,7 @@ The order is recommended, but not every stage needs the previous one. Example: N
 3. DONE. Extract the image to a .raw file and add the file `/efi/freebsd/loader.env` to its EFI partition, with one line: `hint.vtgpu.0.disabled=1`
 4. DONE. Create the Swift project
 5. DONE. Code: VM configuration and start: VZGenericPlatformConfiguration, VZEFIBootLoader with a VZEFIVariableStore file (EFI settings), virtio disk, NAT network, one serial port, graphics device (VZVirtioGraphicsDeviceConfiguration), no USB
-6. DONE. Sign the program and run it: `scripts/run.sh images/freebsd.raw`
+6. DONE. Sign the program and run it: `scripts/run.sh images/freebsd.raw` (since stage 3: `scripts/build.sh`, then `bin/bsdbox start images/freebsd.raw`)
 
 Step 1 was checked on 2026-12-29 with the commands `xcode-select -p`, `sw_vers`, `uname -m` and `swift --version`. It is the same as in the Linux plan. Steps 2–6 were done on the same day.
 
@@ -161,9 +162,9 @@ All steps were done on 2026-12-29.
 1. Check building Rust for FreeBSD arm64. Rust 1.100.1 has a ready standard library for aarch64-unknown-freebsd, so the agent is built on macOS. The FreeBSD libraries needed for linking (`sysroot/`) come from the image itself
 2. Add the second serial port. FreeBSD shows it as `/dev/ttyV1.0`
 3. Write the agent (`agent/`) and an rc.d service that starts it on every boot (`guest/`). daemon(8) restarts the agent if it exits
-4. Test with `scripts/run.sh --ping images/freebsd.raw`
+4. Test with `bin/bsdbox --ping images/freebsd.raw`
 
-Protocol: one word per line. `ping` is answered with `pong`; `shutdown` shuts FreeBSD down. Stage 3 needs a different format, because command output can contain any bytes.
+The first protocol was one word per line (`ping`, `pong`, `shutdown`). Stage 3 replaced it, because command output can contain any bytes.
 
 | Test | Result |
 | --- | --- |
@@ -175,9 +176,33 @@ Protocol: one word per line. `ping` is answered with `pong`; `shutdown` shuts Fr
 
 Files are moved between macOS and FreeBSD on the EFI partition of the image, because both systems can read and write it. The machine must be shut down when macOS opens it. This is a temporary method until stage 4.
 
+## Stage 3 in steps
+
+All steps were done on 2026-12-29.
+
+1. Define a binary format for messages, with a command number in each: [protocol.md](protocol.md)
+2. Let the agent run commands and pass input, output, error output, signals and the exit code
+3. Add `bsdbox start` (the machine and the Unix socket) and `bsdbox <command>`
+4. Test with `scripts/test-commands.sh`: 18 checks, 5 runs, all passed. They include 20 MB of random data there and back, 8 commands at once, and interrupted commands. If the agent is killed, its commands end with exit code 255, and the next command works
+
+`bsdbox ls /` took 0.02 s on a running machine.
+
+Two problems found on the way:
+
+| Problem | Cause | Solution |
+| --- | --- | --- |
+| Input larger than the buffer was partly lost, and the connection stopped | FreeBSD drops input when the buffer of the port is full. The buffer has 1920 bytes by default and at most 23040 (at 115200 baud) | The agent sets 115200 baud, and macOS keeps at most 16384 bytes on the way |
+| FreeBSD restarted or froze while receiving random data | FreeBSD-CURRENT treats every virtio port as a console and looks for debugger shortcuts in the input: CR ~ followed by Ctrl-B, Ctrl-P or Ctrl-R | The agent sets `debug.kdb.alt_break_to_debugger=0` before it opens the port |
+
+Limits of this stage:
+
+- Commands run as root in the directory `/`, without a terminal. Full-screen programs such as vi do not work.
+- A command is started directly, not through a shell. For pipes and wildcards: `bsdbox sh -c 'ls /etc | wc -l'`.
+- The machine works only as long as the window with `bsdbox start` is open (until stage 6).
+
 ## Building and signing
 
-No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each run is therefore three commands (wrapped in `scripts/run.sh`):
+No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each build is therefore followed by signing (both are in `scripts/build.sh`, which writes `bin/bsdbox`):
 
 1. swift build
 2. `codesign -s - -f --entitlements file.entitlements program`
