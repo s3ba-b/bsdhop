@@ -64,7 +64,8 @@ let usage = """
            bsdhop start [option ...] [<disk-image.raw>]
                start it in the background; without an image, as the last time
                --share <directory>
-                          show a macOS directory in FreeBSD as /mnt/mac
+                          show a macOS directory in FreeBSD as /mnt/mac; can be
+                          repeated, and then each one is /mnt/mac/<its name>
                --forward <port> or <macOS port>:<FreeBSD port>
                           pass connections from a port on macOS to a port in
                           FreeBSD; can be repeated. With the word auto, do this
@@ -96,7 +97,7 @@ func failWithUsage() -> Never {
 }
 
 var arguments = Array(CommandLine.arguments.dropFirst())
-var share: URL?
+var shares = Shares()
 var forwardedPorts: [PortPair] = []
 var findsPorts = false
 var resources = Resources()
@@ -146,14 +147,10 @@ case "start":
         let value = arguments[2]
         switch arguments[1] {
         case "--share":
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: value, isDirectory: &isDirectory),
-                  isDirectory.boolValue
-            else {
-                log("there is no directory \(value)")
+            if let problem = shares.add(value) {
+                log(problem)
                 exit(1)
             }
-            share = URL(fileURLWithPath: value, isDirectory: true)
         case "--forward" where value == PortManager.automaticWord:
             findsPorts = true
         case "--forward":
@@ -187,7 +184,7 @@ case "start":
     } else if let last = Settings.load() {
         imagePath = last.image
         if isPlain {
-            share = last.share.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            shares = Shares(last.sharedDirectories)
             forwardedPorts = last.forward.compactMap(PortPair.init)
             findsPorts = last.forward.contains(PortManager.automaticWord)
             resources.cpus = last.cpus ?? resources.cpus
@@ -268,7 +265,7 @@ var ports: PortManager?
 @MainActor
 func currentSettings() -> Settings {
     Settings(
-        image: URL(fileURLWithPath: imagePath!).path, share: share?.path,
+        image: URL(fileURLWithPath: imagePath!).path, shares: shares.paths,
         forward: ports?.settings
             ?? forwardedPorts.map(\.text) + (findsPorts ? [PortManager.automaticWord] : []),
         cpus: resources.cpus,
@@ -289,7 +286,7 @@ let machine: VZVirtualMachine
 do {
     machine = VZVirtualMachine(configuration: try makeConfiguration(
         image: image,
-        share: share,
+        shares: shares,
         resources: resources,
         console: (keyboard.fileHandleForReading, consoleOutput),
         agent: (agent.machineInput, agent.machineOutput)
@@ -431,7 +428,7 @@ func describeMachine() -> String {
         "cpus:     \(resources.cpus)",
         "memory:   \(resources.memory)",
     ]
-    if let share { lines.append("share:    \(share.path) is /mnt/mac in FreeBSD") }
+    for line in shares.description { lines.append("share:    \(line)") }
     for line in ports?.description ?? [] { lines.append("forward:  \(line)") }
     if inBackground { lines.append("console:  \(Background.logFile)") }
     return lines.joined(separator: "\n") + "\n"

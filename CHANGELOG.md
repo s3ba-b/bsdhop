@@ -7,6 +7,7 @@ Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](
 ### Added
 
 - Ports change without a restart of the machine: `forward`. With `forward auto`, the ports of new servers in FreeBSD open by themselves.
+- Several shared directories: `--share` can be repeated.
 
 ## 0.2.0
 

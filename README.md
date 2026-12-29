@@ -65,7 +65,7 @@ bin/bsdhop -u root pkg install -y git
 
 In a shell, `su -l` does the same without a password. This protects against mistakes, not against programs you do not trust. `bsdhop set-user <name> <user>` chooses another user for a system. Systems created before version 0.2.0 keep working as root until you do this.
 
-If you are in the directory given with `--share`, or below it, commands run in the same directory in FreeBSD. Everywhere else, they run in the home directory of the user.
+If you are in a directory given with `--share`, or below it, commands run in the same directory in FreeBSD. Everywhere else, they run in the home directory of the user.
 
 Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command gets a terminal only if its input, output and error output are all your terminal window. With a pipe or a file, as in `bsdhop ls / >list.txt`, it gets plain data. When a command with a terminal ends, FreeBSD also ends the programs that it left in the background; start those with `daemon`.
 
@@ -107,6 +107,14 @@ Start the machine with a directory. It appears in FreeBSD as `/mnt/mac`:
 ```sh
 bin/bsdhop start --share ~/bsd-files images/freebsd.raw
 ```
+
+The option can be repeated. With several directories, each is in `/mnt/mac` under its own name, here `/mnt/mac/code` and `/mnt/mac/data`:
+
+```sh
+bin/bsdhop start --share ~/code --share ~/data images/freebsd.raw
+```
+
+`bsdhop status` shows where each directory is. To add one, stop the machine and start it with all of them.
 
 FreeBSD can change and delete everything in this directory, and the driver is experimental. Use a separate directory with copies of files, not your home directory. Turn FreeBSD off with `bsdhop stop`.
 

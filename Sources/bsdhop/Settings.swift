@@ -3,7 +3,9 @@ import Foundation
 /// How the machine was started the last time. Lets bsdhop start it by itself.
 struct Settings: Codable {
     var image: String
+    /// Only in settings from before version 0.3.0, which knew one directory.
     var share: String?
+    var shares: [String]?
     var forward: [String] = []
     /// Nil in settings from before these options existed.
     var cpus: Int?
@@ -22,9 +24,11 @@ struct Settings: Codable {
         try encoder.encode(self).write(to: Self.file, options: .atomic)
     }
 
+    var sharedDirectories: [String] { shares ?? share.map { [$0] } ?? [] }
+
     /// The arguments for `bsdhop start`.
     var arguments: [String] {
-        (share.map { ["--share", $0] } ?? []) + forward.flatMap { ["--forward", $0] }
+        sharedDirectories.flatMap { ["--share", $0] } + forward.flatMap { ["--forward", $0] }
             + (cpus.map { ["--cpus", String($0)] } ?? [])
             + (memory.map { ["--memory", $0] } ?? []) + [image]
     }

@@ -7,7 +7,9 @@ b=$root/bin/bsdhop
 share=${1:?usage: test-share.sh <shared directory>}
 mac=$(mktemp -d "$share/bsdhop-test.XXXXXX") || exit 1
 trap 'rm -rf "$mac"' EXIT
-bsd=/mnt/mac/$(basename "$mac")
+# The place depends on how many directories are shared.
+place=$("$b" status | sed -n "s|^share: *$(cd "$share" && pwd) is \\(.*\\) in FreeBSD\$|\\1|p")
+bsd=${place:-/mnt/mac}/$(basename "$mac")
 failed=0
 
 check() { # name, expected, actual

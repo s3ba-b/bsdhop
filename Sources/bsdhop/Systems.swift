@@ -13,17 +13,12 @@ enum Systems {
     }
 
     /// The directory in FreeBSD that shows the current directory, or nothing if it
-    /// is not in the shared one.
+    /// is not shared.
     private static var directory: String {
         // The machine may still have to start; it then uses the same settings.
-        guard let share = Settings.load()?.share, let real = realpath(share, nil) else { return "" }
-        defer { free(real) }
-        let current = FileManager.default.currentDirectoryPath
-        guard let realCurrent = realpath(current, nil) else { return "" }
-        defer { free(realCurrent) }
-        let (outer, inner) = (String(cString: real), String(cString: realCurrent))
-        guard inner == outer || inner.hasPrefix(outer + "/") else { return "" }
-        return "/mnt/mac" + inner.dropFirst(outer.count)
+        guard let settings = Settings.load() else { return "" }
+        return Shares(settings.sharedDirectories)
+            .directory(for: FileManager.default.currentDirectoryPath) ?? ""
     }
 
     /// The name for a new user in FreeBSD: the one from macOS, if FreeBSD can use it.

@@ -40,6 +40,34 @@ check "status" "3 1536M" "$("$b" status | awk '/^(cpus|memory):/ {print $2}' | x
 "$b" stop
 check "the same after an automatic start" 3 "$("$b" --system sysctl -n hw.ncpu </dev/null 2>/dev/null)"
 
+"$b" stop
+
+# Several shared directories.
+mkdir -p "$work/one/inner" "$work/two ż" "$work/other/one"
+echo first >"$work/one/file"
+"$b" start --share "$work/one" --share "$work/other/one" "$copy" >/dev/null 2>&1
+check "two directories with the same name" 1 $?
+"$b" start --share "$work/one" --share "$work/missing" "$copy" >/dev/null 2>&1
+check "missing directory" 1 $?
+"$b" start --share "$work/one" --share "$work/two ż" "$copy" 2>/dev/null
+in_bsd() { "$b" --system sh -c "cd /mnt/mac && $1" </dev/null 2>/dev/null; }
+check "several directories" "one two ż" "$(in_bsd ls | xargs)"
+check "reading" first "$(in_bsd 'cat one/file')"
+in_bsd 'echo second >"two ż/new"'
+check "writing" second "$(cat "$work/two ż/new")"
+in_bsd 'mv one/file "two ż/moved"'
+check "typed name with a Polish letter" second "$(in_bsd 'cat "/mnt/mac/two ż/new"')"
+check "moving between directories" "first gone" "$(cat "$work/two ż/moved") $(cat "$work/one/file" 2>/dev/null || echo gone)"
+in_bsd 'echo x >top'
+check "nothing can be written beside them" 0 "$(in_bsd 'ls top' | wc -l | xargs)"
+check "status shows the places" 2 "$("$b" status | grep -cE '^share: .* is /mnt/mac/(one|two ż) in FreeBSD$')"
+"$b" stop
+"$b" start 2>/dev/null
+check "the same directories after a plain start" "one two ż" "$(in_bsd ls | xargs)"
+"$b" stop
+"$b" start --share "$work/one" "$copy" 2>/dev/null
+check "one directory is /mnt/mac itself" inner "$(in_bsd ls | xargs)"
+
 "$b" grow 8G 2>/dev/null
 check "a running machine cannot be changed" 1 $?
 "$b" --system sh -c 'dd if=/dev/random of=/root/data bs=1m count=100 2>/dev/null; sync' </dev/null

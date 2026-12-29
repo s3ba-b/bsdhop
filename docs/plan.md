@@ -176,7 +176,7 @@ Priority 2, convenience:
 | # | Stage | Found in | Cost |
 | --- | --- | --- | --- |
 | 17 | DONE. Changing ports without a restart, then finding them automatically | WSL 2 | M |
-| 18 | Several shared directories | both | M |
+| 18 | DONE. Several shared directories | both | M |
 | 19 | A setup script for `import` | Multipass | S |
 | 20 | A snapshot of the whole machine | Multipass | M |
 | 21 | Copying files without `--share` | Multipass | S |
@@ -545,6 +545,17 @@ All steps were done on 2026-12-29.
 | An open connection stays when its port is removed | A long download should not break |
 
 Limit: macOS does not let an ordinary user open ports below 1024 on localhost only, so a server on port 80 needs a pair such as `8080:80`.
+
+## Stage 18 in steps
+
+All steps were done on 2026-12-29.
+
+1. Allow `--share` several times. macOS puts the directories together (`VZMultipleDirectoryShare`), so FreeBSD still sees one device and one mounted file system, and nothing changes there
+2. One directory stays `/mnt/mac`, as before. Several are `/mnt/mac/<name>`. Two directories with the same name are refused
+3. Follow the current directory in each of them. If one is inside another, the closer one counts
+4. Test with `scripts/test-machine.sh`. `scripts/test-share.sh` also passes for one of several directories
+
+Limit: the list can change only while the machine is stopped, unlike ports. Changing it in a running machine was not tried.
 
 ## Building and signing
 
