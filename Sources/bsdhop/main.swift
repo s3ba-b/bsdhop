@@ -67,13 +67,16 @@ let usage = """
                           show a macOS directory in FreeBSD as /mnt/mac
                --forward <port> or <macOS port>:<FreeBSD port>
                           pass connections from a port on macOS to a port in
-                          FreeBSD; can be repeated
+                          FreeBSD; can be repeated. With the word auto, do this
+                          for every server that starts in FreeBSD
                --cpus <number>
                           processors of the machine; 2 if not given
                --memory <size>
                           memory of the machine, such as 4G or 512M; 2G if not
                           given
                --console  stay in this terminal window and show the console
+           bsdhop forward [[--remove] <port> or <macOS port>:<FreeBSD port> or auto]
+               add or remove a port without a restart, or show the ports
            bsdhop status
                show whether the machine is running
            bsdhop stop
@@ -95,6 +98,7 @@ func failWithUsage() -> Never {
 var arguments = Array(CommandLine.arguments.dropFirst())
 var share: URL?
 var forwardedPorts: [PortPair] = []
+var findsPorts = false
 var resources = Resources()
 var pingOnly = false
 var inBackground = false
@@ -150,6 +154,8 @@ case "start":
                 exit(1)
             }
             share = URL(fileURLWithPath: value, isDirectory: true)
+        case "--forward" where value == PortManager.automaticWord:
+            findsPorts = true
         case "--forward":
             guard let pair = PortPair(value) else {
                 log("--forward needs a port, such as 8080, or two, such as 8080:80")
@@ -183,6 +189,7 @@ case "start":
         if isPlain {
             share = last.share.map { URL(fileURLWithPath: $0, isDirectory: true) }
             forwardedPorts = last.forward.compactMap(PortPair.init)
+            findsPorts = last.forward.contains(PortManager.automaticWord)
             resources.cpus = last.cpus ?? resources.cpus
             resources.memory = last.memory.flatMap(ByteSize.init) ?? resources.memory
         }
@@ -205,6 +212,12 @@ case "start":
     }
 case "status" where arguments.count == 1:
     CommandClient.ask(.status)
+case "forward" where arguments.count == 1:
+    CommandClient.ask(.forward)
+case "forward" where arguments.count == 2 && !arguments[1].hasPrefix("-"):
+    CommandClient.ask(.forward, "add \(arguments[1])")
+case "forward" where arguments.count == 3 && arguments[1] == "--remove":
+    CommandClient.ask(.forward, "remove \(arguments[2])")
 case "stop" where arguments.count == 1:
     CommandClient.ask(.shutdown)
 case "import" where arguments.count == 3:
@@ -231,7 +244,7 @@ case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "setup", "import", "export", "clone", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
+case "setup", "forward", "import", "export", "clone", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()
@@ -248,13 +261,17 @@ default:
     failWithUsage()
 }
 let image = URL(fileURLWithPath: imagePath!)
+/// Nil until the machine is configured, and with --ping.
+var ports: PortManager?
 
 /// What `bsdhop start` was asked for, with full paths.
 @MainActor
 func currentSettings() -> Settings {
     Settings(
         image: URL(fileURLWithPath: imagePath!).path, share: share?.path,
-        forward: forwardedPorts.map(\.text), cpus: resources.cpus,
+        forward: ports?.settings
+            ?? forwardedPorts.map(\.text) + (findsPorts ? [PortManager.automaticWord] : []),
+        cpus: resources.cpus,
         memory: resources.memory.description)
 }
 
@@ -283,7 +300,6 @@ do {
 }
 
 var server: CommandServer?
-var forwarders: [PortForwarder] = []
 if !pingOnly {
     do {
         server = try CommandServer(agent: agent)
@@ -294,14 +310,17 @@ if !pingOnly {
         log("cannot open the socket for commands: \(error)")
         exit(1)
     }
-    for ports in forwardedPorts {
+    let manager = PortManager(agent: agent)
+    for pair in forwardedPorts {
         do {
-            forwarders.append(try PortForwarder(agent: agent, ports: ports))
+            try manager.add(pair)
         } catch {
-            log("cannot use port \(ports.mac) on macOS: \(error.localizedDescription)")
+            log("cannot use port \(pair.mac) on macOS: \(PortManager.reason(error))")
             exit(1)
         }
     }
+    manager.setAutomatic(findsPorts)
+    ports = manager
 }
 
 let delegate = MachineDelegate()
@@ -386,14 +405,17 @@ func start() async {
         log("ready for commands, for example: bsdhop ls /")
         log("the machine runs in the background; to shut it down: bsdhop stop")
     }
-    if isReady {
-        do {
-            try currentSettings().save()
-        } catch {
-            log("cannot remember the settings of the machine: \(error.localizedDescription)")
-        }
-    }
+    if isReady { saveSettings() }
     Background.endReporting(isReady: isReady)
+}
+
+@MainActor
+func saveSettings() {
+    do {
+        try currentSettings().save()
+    } catch {
+        log("cannot remember the settings of the machine: \(error.localizedDescription)")
+    }
 }
 
 /// The answer to `bsdhop status`.
@@ -410,9 +432,7 @@ func describeMachine() -> String {
         "memory:   \(resources.memory)",
     ]
     if let share { lines.append("share:    \(share.path) is /mnt/mac in FreeBSD") }
-    for ports in forwardedPorts {
-        lines.append("forward:  localhost:\(ports.mac) leads to port \(ports.bsd) in FreeBSD")
-    }
+    for line in ports?.description ?? [] { lines.append("forward:  \(line)") }
     if inBackground { lines.append("console:  \(Background.logFile)") }
     return lines.joined(separator: "\n") + "\n"
 }
@@ -432,6 +452,12 @@ input.setEventHandler {
 let startTime = Date()
 server?.describe = { describeMachine() }
 server?.shutDown = { shutDownMachine() }
+server?.forward = { request throws(PortError) in
+    let answer = try ports?.perform(request) ?? ""
+    // Without a request, nothing has changed.
+    if !request.isEmpty { saveSettings() }
+    return answer
+}
 // Releases the drive that bsdhop was started from.
 if inBackground { chdir("/") }
 

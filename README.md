@@ -73,7 +73,7 @@ Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command g
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `import`, `export`, `clone`, `grow`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`start`, `status`, `stop`, `forward`, `import`, `export`, `clone`, `grow`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Processors and memory
 
@@ -120,7 +120,17 @@ To test sharing, run `scripts/test-share.sh ~/bsd-files`.
 bin/bsdhop start --forward 8080 --forward 8022:22 images/freebsd.raw
 ```
 
-A server in FreeBSD may listen on 127.0.0.1. On macOS the port is open only to this Mac, not to other computers. To try it, start a server for one request, and open it from another window:
+A server in FreeBSD may listen on 127.0.0.1. On macOS the port is open only to this Mac, not to other computers. Add, remove and show ports while the machine runs. bsdhop remembers them for the next start:
+
+```sh
+bin/bsdhop forward 8080:80
+bin/bsdhop forward --remove 8080
+bin/bsdhop forward
+```
+
+`bsdhop forward auto` finds servers by itself: when a program in FreeBSD starts to listen on a TCP port, the same port opens on macOS, and closes when the program ends. This works about a second after the change. If a macOS program already uses the port, or its number is below 1024, `bsdhop forward` says so; choose another port then, such as `8080:80`. Turn it off with `bsdhop forward --remove auto`. At the start of the machine, use `--forward auto`.
+
+To try it, start a server for one request, and open it from another window:
 
 ```sh
 bin/bsdhop sh -c 'printf "HTTP/1.0 200 OK\r\n\r\nhello from FreeBSD\n" | nc -N -l 127.0.0.1 8080'

@@ -2,6 +2,12 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Ports change without a restart of the machine: `forward`. With `forward auto`, the ports of new servers in FreeBSD open by themselves.
+
 ## 0.2.0
 
 ### Added

@@ -9,6 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 BSDHOP = sys.argv[1]
 ECHO, DOWNLOAD, HASH, SPARE = 18007, 18079, 18080, 18081
+# inetd accepts only names of services, so these are ports from /etc/services.
+NEW, SERVER, OTHER = 18082, 5999, 3690
+NAMES = {SERVER: "cvsup", OTHER: "svn"}
 SIZE = 50_000_000
 failed = False
 
@@ -23,6 +26,35 @@ def bsd(script, timeout=20):
     result = subprocess.run([BSDHOP, "--system", "sh", "-s"], input=script.encode(),
                             stdout=subprocess.PIPE, timeout=timeout)
     return result.stdout.decode().strip()
+
+
+def forward(*words):
+    result = subprocess.run([BSDHOP, "forward", *words], stdin=subprocess.DEVNULL, timeout=20,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return result.returncode, result.stdout
+
+
+def soon(condition):
+    """Waits until the machine has noticed a change."""
+    end = time.time() + 6
+    while not (good := condition()) and time.time() < end:
+        time.sleep(0.2)
+    return good
+
+
+def answers(port, host="127.0.0.1"):
+    try:
+        return exchange(port, b"hello", host) == b"hello"
+    except OSError:
+        return False
+
+
+def is_open(port):
+    try:
+        connect(port).close()
+        return True
+    except OSError:
+        return False
 
 
 def connect(port, host="127.0.0.1"):
@@ -60,7 +92,7 @@ def refused(port):
 
 
 # inetd listens only on 127.0.0.1 in FreeBSD.
-want = bsd(f"""
+want, start_of_file = bsd(f"""
 cat >/var/run/bsdhop-test.conf <<END
 echo stream tcp nowait root internal
 finger stream tcp nowait root /bin/cat cat /var/tmp/bsdhop-test
@@ -69,8 +101,11 @@ END
 head -c {SIZE} /dev/random >/var/tmp/bsdhop-test
 inetd -a 127.0.0.1 -R 0 -p /var/run/bsdhop-test.pid /var/run/bsdhop-test.conf
 sha256 -q /var/tmp/bsdhop-test
-""")
+head -c 9 /var/tmp/bsdhop-test | od -An -v -tx1 | tr -d " "
+""").split()
+open_file = bytes.fromhex(start_of_file)
 try:
+    soon(lambda: answers(ECHO))
     check("small answer", exchange(ECHO, b"hello") == b"hello")
     check("localhost over IPv6", exchange(ECHO, b"hello", "::1") == b"hello")
 
@@ -133,7 +168,53 @@ try:
         server.wait(5)
     except subprocess.TimeoutExpired:
         server.kill()
+
+    # Ports that change while the machine runs.
+    before = forward()[1]
+    check("new port without a restart", forward(f"{NEW}:7")[0] == 0 and answers(NEW))
+    check("the same port again is refused", forward(f"{NEW}:80")[0] == 1 and answers(NEW))
+    with connect(NEW) as connection:
+        connection.sendall(b"a")
+        connection.recv(1)
+        removed = forward("--remove", str(NEW))[0] == 0
+        connection.sendall(b"b")
+        check("removed port", removed and not is_open(NEW))
+        check("an open connection stays", connection.recv(1) == b"b")
+    check("port that was not added", forward("--remove", str(NEW))[0] == 1)
+    check("wrong port", forward("x")[0] == 1 and forward("0")[0] == 1 and forward("70000")[0] == 1)
+    check("the other ports stay", forward()[1] == before and answers(ECHO))
+
+    def serve(port):
+        bsd(f"""cat >/var/run/bsdhop-test{port}.conf <<END
+{NAMES[port]} stream tcp nowait root /bin/cat cat
+END
+inetd -a 127.0.0.1 -R 0 -p /var/run/bsdhop-test{port}.pid /var/run/bsdhop-test{port}.conf""")
+
+    was_automatic = "found by themselves" in before
+    serve(SERVER)
+    if not was_automatic:
+        check("servers are not found without the option", not is_open(SERVER))
+    with socket.socket() as taken:
+        taken.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        taken.bind(("127.0.0.1", OTHER))
+        taken.listen()
+        forward("auto")
+        check("server that was running already", soon(lambda: answers(SERVER)))
+        serve(OTHER)
+        check("port that is in use on macOS", soon(lambda: f"port {OTHER} in FreeBSD has a server, but"
+                                                   in forward()[1]), forward()[1])
+    check("chosen ports are not found again", "leads to port 7 in FreeBSD (found)" not in forward()[1])
+    check("a chosen port replaces a found one",
+          forward(f"{SERVER}:79")[0] == 0 and exchange(SERVER, b"")[:9] == open_file[:9])
+    forward("--remove", str(SERVER))
+    check("found again after that", soon(lambda: answers(SERVER)))
+    bsd(f"kill $(cat /var/run/bsdhop-test{SERVER}.pid)")
+    check("the port closes with its server", soon(lambda: not is_open(SERVER)))
+    if not was_automatic:
+        forward("--remove", "auto")
+    check("nothing is left", soon(lambda: forward()[1] == before), forward()[1])
 finally:
-    bsd("kill $(cat /var/run/bsdhop-test.pid); rm -f /var/tmp/bsdhop-test /var/run/bsdhop-test.*")
+    bsd("for f in /var/run/bsdhop-test?*.pid; do kill $(cat $f); done 2>/dev/null")
+    bsd("kill $(cat /var/run/bsdhop-test.pid); rm -f /var/tmp/bsdhop-test /var/run/bsdhop-test*")
 sys.exit(failed)
 PYTHON

@@ -5,6 +5,11 @@ struct PortPair {
     let mac: UInt16
     let bsd: UInt16
 
+    init(mac: UInt16, bsd: UInt16) {
+        self.mac = mac
+        self.bsd = bsd
+    }
+
     var text: String { "\(mac):\(bsd)" }
 
     /// Reads "8080" or "8080:80".
@@ -24,7 +29,8 @@ struct PortPair {
 @MainActor
 final class PortForwarder {
     private let agent: AgentClient
-    private let ports: PortPair
+    /// The port in FreeBSD may change; new connections then go to the new one.
+    private(set) var ports: PortPair
     private var listeners: [any DispatchSourceRead] = []
     private var hasReportedFailure = false
 
@@ -33,14 +39,29 @@ final class PortForwarder {
         self.ports = ports
         // Programs try both addresses of localhost, in either order.
         for family in [AF_INET, AF_INET6] {
-            let descriptor = try Self.listen(family, port: ports.mac)
+            let descriptor: Int32
+            do {
+                descriptor = try Self.listen(family, port: ports.mac)
+            } catch {
+                stop()
+                throw error
+            }
             let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: .main)
             source.setEventHandler { [weak self] in
                 MainActor.assumeIsolated { self?.accept(from: descriptor) }
             }
+            source.setCancelHandler { close(descriptor) }
             source.resume()
             listeners.append(source)
         }
+    }
+
+    func lead(to port: UInt16) { ports = PortPair(mac: ports.mac, bsd: port) }
+
+    /// Accepts no new connections. The open ones go on.
+    func stop() {
+        for source in listeners { source.cancel() }
+        listeners = []
     }
 
     private static func listen(_ family: Int32, port: UInt16) throws -> Int32 {

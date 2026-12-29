@@ -175,7 +175,7 @@ Priority 2, convenience:
 
 | # | Stage | Found in | Cost |
 | --- | --- | --- | --- |
-| 17 | Changing ports without a restart, then finding them automatically | WSL 2 | M |
+| 17 | DONE. Changing ports without a restart, then finding them automatically | WSL 2 | M |
 | 18 | Several shared directories | both | M |
 | 19 | A setup script for `import` | Multipass | S |
 | 20 | A snapshot of the whole machine | Multipass | M |
@@ -528,6 +528,23 @@ All steps were done on 2026-12-29.
 | --- | --- |
 | The user can become root without a password (`su -l`, or `-u root`) | The goal is protection from accidental damage. In WSL 2, `wsl -u root` works the same way |
 | Existing systems do not change by themselves | Their files belong to root, and scripts may depend on it |
+
+## Stage 17 in steps
+
+All steps were done on 2026-12-29.
+
+1. Add `bsdhop forward`, which adds, removes and shows ports in a running machine. It talks to the background process, and the agent does not change
+2. Remember the changes with the other settings
+3. Add `auto`: a loop in FreeBSD looks every second at the ports with a server (sockstat) and reports each change. bsdhop opens the same ports on macOS, and closes them when the servers end
+4. Test with `scripts/test-forward.sh`
+
+| Decision | Reason |
+| --- | --- |
+| `auto` is off until the user turns it on | A server in FreeBSD could otherwise take a port that a macOS program needs later |
+| Only servers on 127.0.0.1, ::1 or all addresses are found | Others cannot be reached through the agent |
+| An open connection stays when its port is removed | A long download should not break |
+
+Limit: macOS does not let an ordinary user open ports below 1024 on localhost only, so a server on port 80 needs a pair such as `8080:80`.
 
 ## Building and signing
 

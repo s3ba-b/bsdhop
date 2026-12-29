@@ -21,15 +21,15 @@ final class CommandClient: @unchecked Sendable {
 
     private init(socket: Int32) { self.socket = socket }
 
-    /// Runs `bsdhop status` or `bsdhop stop`.
-    static func ask(_ kind: Frame.Kind) -> Never {
+    /// Runs `bsdhop status`, `bsdhop stop` or `bsdhop forward`.
+    static func ask(_ kind: Frame.Kind, _ request: String = "") -> Never {
         guard let socket = CommandSocket.connect() else {
             report("no machine is running")
             exit(1)
         }
         let client = CommandClient(socket: socket)
         client.isStopping = kind == .shutdown
-        client.send(Frame(kind: kind))
+        client.send(Frame(kind: kind, payload: Array(request.utf8)))
         client.receive()
     }
 

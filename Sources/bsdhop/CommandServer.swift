@@ -8,6 +8,8 @@ final class CommandServer {
     var isShuttingDown = false
     /// Describes the machine for `bsdhop status`.
     var describe: (@MainActor () -> String)?
+    /// Answers `bsdhop forward`.
+    var forward: (@MainActor (String) throws(PortError) -> String)?
     /// Shuts FreeBSD down for `bsdhop stop`.
     var shutDown: (@MainActor () -> Void)?
 
@@ -99,6 +101,14 @@ private final class CommandConnection: AgentStream {
         case .status:
             reply(Frame(kind: .stdout, payload: Array((server.describe?() ?? "").utf8)))
             reply(Frame(kind: .exit, payload: [0]))
+        case .forward:
+            do throws(PortError) {
+                let answer = try server.forward?(String(decoding: frame.payload, as: UTF8.self)) ?? ""
+                reply(Frame(kind: .stdout, payload: Array(answer.utf8)))
+                reply(Frame(kind: .exit, payload: [0]))
+            } catch {
+                reply(.failed(error.message, code: 1))
+            }
         case .shutdown:
             // The answer is the end of this process, which closes the connection.
             server.shutDown?()

@@ -183,6 +183,22 @@ grow() {
     df -h / | awk 'NR == 2 {print "the disk of the machine has " $2 "B, and " $4 "B are free"}'
 }
 
+# Prints the TCP ports that have a server on this machine, one list per line, each
+# time the list changes. Includes the servers of all systems.
+watch_ports() {
+    last=none
+    while :; do
+        # Servers on other addresses cannot be reached through localhost.
+        list=$(sockstat -46lq -P tcp | awk '{print $(NF - 1)}' |
+            sed -nE 's/^(\*|127\.0\.0\.1|\[?::1\]?):([0-9]+)$/\2/p' | sort -nu | xargs)
+        if [ "$list" != "$last" ]; then
+            echo "$list" || exit
+            last=$list
+        fi
+        sleep 1
+    done
+}
+
 unpack() {
     # macOS adds attributes to archives that FreeBSD cannot store. The option
     # has to come after -p, which turns them on.
@@ -308,6 +324,8 @@ remove)
     fi ;;
 grow)
     grow ;;
+watch-ports)
+    watch_ports ;;
 locked-start)
     start "$2" ;;
 locked-stop)
