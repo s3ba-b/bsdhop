@@ -2,7 +2,9 @@
 
 A macOS command-line program that runs FreeBSD systems in a lightweight virtual machine and executes FreeBSD commands from the macOS terminal, as WSL 2 does for Linux on Windows. It uses Apple's Virtualization.framework and is written in Swift.
 
-This is a learning project, not a replacement for existing tools.
+It is for developers who use a Mac with Apple Silicon and want to try FreeBSD from the macOS terminal.
+
+This is a learning project, not a replacement for existing tools. Much of the code was written with the help of Claude, an AI assistant.
 
 ## Status
 
