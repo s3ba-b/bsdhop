@@ -56,13 +56,19 @@ check "first system" "freebsd (default)" "$("$b" list </dev/null | awk '{print $
 check "command" freebsd "$("$b" hostname </dev/null)"
 check "larger disk" yes "$([ "$("$b" --system df -m / </dev/null | awk 'NR == 2 {print $4}')" -gt 12000 ] && echo yes)"
 check "no downloads are left" "" "$(ls "$home" | grep -E 'txz|xz|partial')"
-"$b" sh -c 'echo kept >/root/kept' </dev/null
+"$b" sh -c 'echo kept >~/kept' </dev/null
 "$b" --system sh -c 'echo old >/usr/local/libexec/bsdhop-system.old; echo "exit 9" >/usr/local/libexec/bsdhop-system' </dev/null
 "$b" stop
 
 install
 check "update" 0 $?
-check "the files stay, and the scripts are new" kept "$("$b" cat /root/kept </dev/null)"
+lost=0
+for _ in 1 2 3 4 5; do
+    "$b" true </dev/null 2>/dev/null || lost=$((lost + 1))
+    sleep 0.5
+done
+check "commands right after the update" "0 lost" "$lost lost"
+check "the files stay, and the scripts are new" kept "$("$b" sh -c "cat ~/kept" </dev/null)"
 "$b" stop
 mkdir "$work/share"
 "$b" start --share "$work/share" >/dev/null 2>&1

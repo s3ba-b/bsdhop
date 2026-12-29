@@ -365,13 +365,13 @@ func start() async {
         log("starting FreeBSD")
     }
     if let installer {
-        let starts = agent.starts
         if let problem = await installer.run() {
             log(problem)
             exitCode = 1
             return shutDownMachine()
         }
-        // The old agent may still answer; its successor announces itself.
+        // The old agent answers for one more second; its successor announces itself.
+        let starts = agent.starts
         for _ in 0..<300 where agent.starts == starts {
             try? await Task.sleep(for: .milliseconds(100))
         }

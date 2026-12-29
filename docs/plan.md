@@ -470,7 +470,7 @@ All steps were done on 2026-12-29. The command works for other people after the 
 4. The agent is installed without the user: bsdhop logs in on the console and types the command. This also works when the protocol version has changed
 5. The disk has 20 GB from the beginning. FreeBSD itself makes its file system fill the disk at the first start
 6. A second run of the same command updates the program and the files in FreeBSD, and leaves the systems as they are. An interrupted setup goes on from where it stopped
-7. Test with `scripts/test-install.sh`: 13 checks with local files instead of downloads
+7. Test with `scripts/test-install.sh`: 14 checks with local files instead of downloads
 
 A whole installation from local files took 86 s, so the rest depends on the speed of the connection.
 
