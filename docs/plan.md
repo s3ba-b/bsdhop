@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–8 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, `bsdbox import` creates separate FreeBSD systems in it, and `bsdbox -d <name>` opens a shell in them; stage 9 is next
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); all 9 stages are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, `bsdbox import` creates separate FreeBSD systems in it, `bsdbox -d <name>` opens a shell in them, and `bsdbox` alone starts the machine if needed and opens a shell in the default system
 
 ## Goal
 
@@ -55,7 +55,7 @@ The user works in separate FreeBSD systems (jails), as with distributions in WSL
 | Port forwarding | Through the agent, over the serial port (decided 2026-12-29) | Reaches servers that listen only on 127.0.0.1 in FreeBSD, and needs neither an IP address nor macOS network permissions. It is slower than TCP to the machine (stage 5) |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
 | Language of the FreeBSD agent | Rust (decided 2026-12-29) | The compiler catches many memory errors. The agent is built on macOS for the target aarch64-unknown-freebsd |
-| Where the user works | In separate systems (jails), not in the machine itself (decided 2026-12-29; until stage 9, commands without `-d` still run in the machine) | This is how WSL 2 works. Mistakes stay in a system that can be deleted and imported again |
+| Where the user works | In separate systems (jails), not in the machine itself (decided 2026-12-29, done in stage 9) | This is how WSL 2 works. Mistakes stay in a system that can be deleted and imported again |
 
 **Version comparison** (checked in the FreeBSD source code, branches releng/15.1, releng/15.2 and main):
 
@@ -340,23 +340,27 @@ Limits of this stage:
 
 ## Stage 9 in steps
 
-Planned, not started. Names of commands are proposals.
+All steps were done on 2026-12-29.
 
-| Command | Now | After this stage |
+| Command | Before | Now |
 | --- | --- | --- |
-| `bsdbox` | prints the usage | opens a shell in the default system |
-| `bsdbox ls /` | runs in the machine | runs in the default system |
-| `bsdbox -d test` | opens a shell in `test` (after stage 8) | the same |
-| `bsdbox set-default test` | does not exist | makes `test` the default system |
-| `bsdbox --system [command]` | does not exist | runs in the machine |
+| `bsdbox` | printed the usage | opens a shell in the default system |
+| `bsdbox ls /` | ran in the machine | runs in the default system |
+| `bsdbox set-default test` | did not exist | makes `test` the default system |
+| `bsdbox --system [command]` | did not exist | opens a shell or runs a command in the machine |
+| `bsdbox start` | needed the disk image | without an image, starts the machine as the last time |
 
-1. Add the default system. The first imported system becomes the default
-2. Add `--system`, and use it in the scripts in `scripts/` and in the README instructions that need the machine itself
-3. Run commands without `-d` in the default system. If there is none, explain how to import one
-4. Remember the disk image and the `--share` and `--forward` options, and start the machine when a command needs it. Starting takes about 15 seconds, so show a message
-5. Test: a command with the machine off, two first commands at once, no default system, and a removed default system
+1. Add the default system. Its name is stored in the disk image, next to the systems. The first imported system becomes the default; after the default system is removed, bsdbox asks to choose another one
+2. Add `--system`, and use it in the scripts and in the README
+3. Run commands without `-d` in the default system
+4. Remember the disk image, `--share` and `--forward` in `settings.json`, and start the machine when a command needs it. `status` and `stop` never start it
+5. Commands that arrive while FreeBSD is starting now wait, together with their input. Before, they failed
+6. Test with `scripts/test-default.sh <disk-image.raw> <name>`: 18 checks
 
-To decide during this stage: whether the machine should also stop by itself when it is not used.
+Limits of this stage:
+
+- The machine does not stop by itself when it is not used. Whether it should is not decided yet.
+- `bsdbox list` also starts the machine, because the systems are in the disk image.
 
 ## Building and signing
 

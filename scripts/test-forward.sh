@@ -20,7 +20,7 @@ def check(name, good, detail=""):
 
 
 def bsd(script, timeout=20):
-    result = subprocess.run([BSDBOX, "sh", "-s"], input=script.encode(),
+    result = subprocess.run([BSDBOX, "--system", "sh", "-s"], input=script.encode(),
                             stdout=subprocess.PIPE, timeout=timeout)
     return result.stdout.decode().strip()
 
@@ -125,7 +125,7 @@ try:
               f"slowest {max(times) * 1000:.0f} ms")
 
     check("port without a server gives an error", refused(SPARE))
-    server = subprocess.Popen([BSDBOX, "sh", "-c", "echo six | nc -6 -N -l ::1 18081"],
+    server = subprocess.Popen([BSDBOX, "--system", "sh", "-c", "echo six | nc -6 -N -l ::1 18081"],
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     time.sleep(1)
     check("server on ::1 only", exchange(SPARE, b"") == b"six\n")

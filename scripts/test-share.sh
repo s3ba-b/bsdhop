@@ -19,9 +19,9 @@ check() { # name, expected, actual
     fi
 }
 sum() { shasum -a 256 "$1" | cut -d' ' -f1; }
-run() { "$b" sh -c "cd '$bsd' && $1" </dev/null; }
+run() { "$b" --system sh -c "cd '$bsd' && $1" </dev/null; }
 
-"$b" test -d "$bsd" </dev/null || { echo "$share is not mounted in FreeBSD"; exit 1; }
+"$b" --system test -d "$bsd" </dev/null || { echo "$share is not mounted in FreeBSD"; exit 1; }
 
 echo "from macOS" >"$mac/a"
 check "FreeBSD reads" "from macOS" "$(run 'cat a')"

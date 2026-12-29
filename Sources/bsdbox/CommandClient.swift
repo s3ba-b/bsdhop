@@ -32,11 +32,16 @@ final class CommandClient: @unchecked Sendable {
 
     /// Runs a command. With `inTerminal`, it gets a terminal in FreeBSD that
     /// behaves like this terminal window.
-    static func run(_ words: [String], inTerminal: Bool = false) -> Never {
+    ///
+    /// If no machine is running, starts it as the last time.
+    static func run(
+        _ words: [String], inTerminal: Bool = false, startsMachine: Bool = true
+    ) -> Never {
         var payload = words.flatMap { (word: String) -> [UInt8] in Array(word.utf8) + [0] }
         guard payload.count <= Frame.maxExec else { fail("the command is too long") }
-        guard let socket = CommandSocket.connect() else {
-            fail("no machine is running; start one with: bsdbox start <disk-image.raw>")
+        guard let socket = CommandSocket.connect() ?? (startsMachine ? startMachine() : nil) else {
+            report("no machine is running")
+            exit(1)
         }
         let client = CommandClient(socket: socket)
         if inTerminal {
@@ -51,6 +56,26 @@ final class CommandClient: @unchecked Sendable {
         }
         Thread.detachNewThread { client.forwardInput() }
         client.receive()
+    }
+
+    private static func startMachine() -> Int32 {
+        guard let settings = Settings.load() else {
+            fail("no machine is running; start one with: bsdbox start <disk-image.raw>")
+        }
+        guard FileManager.default.fileExists(atPath: settings.image) else {
+            fail("cannot start the machine: there is no \(settings.image); is its drive connected?")
+        }
+        report("starting FreeBSD; this takes about 15 seconds")
+        var messages = ""
+        _ = Background.launch(settings) { messages += $0 }
+        // The start also fails if another command is starting the machine. Its
+        // socket then appears in a moment, and `bsdbox start` lets us wait there.
+        for _ in 0..<30 {
+            if let socket = CommandSocket.connect() { return socket }
+            usleep(100_000)
+        }
+        FileHandle.standardError.write(Data(messages.utf8))
+        fail("the machine did not start")
     }
 
     private static func fail(_ message: String) -> Never {

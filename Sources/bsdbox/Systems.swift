@@ -5,14 +5,26 @@ import Foundation
 enum Systems {
     private static let program = "/usr/local/libexec/bsdbox-system"
 
-    static func call(_ arguments: [String]) -> Never {
-        CommandClient.run([program] + arguments)
+    /// Stands for the default system in the arguments of the program.
+    static let defaultName = "@default"
+
+    static func call(_ arguments: [String], startsMachine: Bool = true) -> Never {
+        CommandClient.run([program] + arguments, startsMachine: startsMachine)
     }
 
-    /// Opens a shell. Without a terminal, the shell reads commands from the input.
     static func openShell(name: String) -> Never {
+        openShell([program, "shell", name])
+    }
+
+    /// Opens a shell in the machine itself, outside of all systems.
+    static func openMachineShell() -> Never {
+        openShell(["/usr/bin/su", "-l", "root"])
+    }
+
+    /// Without a terminal, the shell reads commands from the input.
+    private static func openShell(_ words: [String]) -> Never {
         let inTerminal = isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
-        CommandClient.run([program, "shell", name], inTerminal: inTerminal)
+        CommandClient.run(words, inTerminal: inTerminal)
     }
 
     static func importArchive(_ path: String, name: String) -> Never {

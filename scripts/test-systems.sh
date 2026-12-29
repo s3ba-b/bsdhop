@@ -36,10 +36,10 @@ trap clean_up EXIT
 check "import" test-a "$("$b" list </dev/null | awk '/^test-a / {print $1}')"
 
 # A smaller archive for the other tests, and wrong ones.
-"$b" tar -C $systems/test-a -cf - --exclude 'usr/lib/*.a' --exclude 'usr/bin/*clang*' \
+"$b" --system tar -C $systems/test-a -cf - --exclude 'usr/lib/*.a' --exclude 'usr/bin/*clang*' \
     --exclude 'usr/bin/*ll*' bin sbin lib libexec etc root tmp var dev mnt usr/bin usr/sbin \
     usr/lib usr/libexec usr/include/sys/param.h </dev/null >"$work/small.tar"
-"$b" sh -s <<END >"$work/newer.tar"
+"$b" --system sh -s <<END >"$work/newer.tar"
 d=\$(mktemp -d); mkdir -p \$d/bin \$d/etc \$d/usr/include/sys
 cp /bin/sh /bin/freebsd-version \$d/bin; cp /etc/rc \$d/etc
 echo '#define __FreeBSD_version 9900000' >\$d/usr/include/sys/param.h
@@ -65,7 +65,7 @@ check "archive without FreeBSD" "bsdbox: the archive does not contain a FreeBSD 
     "$(cat "$work/other.txt")"
 check "damaged archive" "bsdbox: cannot unpack the archive" "$(cat "$work/cut.txt")"
 check "failed and interrupted imports leave nothing" test-a \
-    "$("$b" sh -c "ls -A $systems | grep test-" </dev/null)"
+    "$("$b" --system sh -c "ls -A $systems | grep test-" </dev/null)"
 check "existing name" "bsdbox: the system test-a already exists" \
     "$("$b" import test-a "$work/small.tar" 2>&1 >/dev/null | grep -v importing)"
 
@@ -103,8 +103,8 @@ check "shared directory" "from macOS" "$(in_a cat "/mnt/mac/$(basename "$mac")/f
 check "remove asks first" 1 $?
 in_a sh -c "cd /mnt/mac/$(basename "$mac") && exec sleep 100" &
 sleep 0.5
-check "remove" "removed test-a" "$("$b" remove --yes test-a </dev/null)"
+check "remove" "removed test-a" "$("$b" remove --yes test-a </dev/null | head -1)"
 wait
 check "remove keeps the files of macOS" "from macOS" "$(cat "$mac/file")"
-check "nothing is left" "" "$("$b" sh -c "ls -d $systems/*test-a* /var/run/bsdbox-test-a.conf 2>/dev/null; mount | grep test-a" </dev/null)"
+check "nothing is left" "" "$("$b" --system sh -c "ls -d $systems/*test-a* /var/run/bsdbox-test-a.conf 2>/dev/null; mount | grep test-a" </dev/null)"
 exit $failed

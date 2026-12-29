@@ -1,7 +1,6 @@
 import Foundation
 
 /// Runs the machine in a process of its own, which outlives the terminal window.
-@MainActor
 enum Background {
     /// The option that marks the background process. Only bsdbox itself uses it.
     static let option = "--background"
@@ -11,21 +10,21 @@ enum Background {
     /// Where the background process finds the pipe to the waiting `bsdbox start`.
     private static let reportDescriptor: Int32 = 3
     private static let readyMark: UInt8 = 0
-    private static var isReporting = false
+    @MainActor private static var isReporting = false
 
-    /// Starts the background process, passes on its messages, and ends when
-    /// FreeBSD accepts commands or the start has failed.
-    static func launch(_ arguments: [String]) -> Never {
+    /// Starts the background process, and returns when FreeBSD accepts commands
+    /// or the start has failed. `onMessage` gets everything the process reports.
+    static func launch(_ settings: Settings, onMessage: (String) -> Void) -> Bool {
         var report: [Int32] = [0, 0]
         let log: Int32
         do {
             try CommandSocket.createDirectory()
             log = open(logFile, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0o600)
             guard log >= 0, pipe(&report) == 0 else { throw CommandSocket.currentError() }
-            try spawn([arguments[0], option] + arguments.dropFirst(), log: log, report: report[1])
+            try spawn(["start", option] + settings.arguments, log: log, report: report[1])
         } catch {
-            bsdbox.log("cannot start the background process: \(error.localizedDescription)")
-            exit(1)
+            onMessage("bsdbox: cannot start the background process: \(error.localizedDescription)\n")
+            return false
         }
         close(report[1])
 
@@ -34,10 +33,13 @@ enum Background {
         while true {
             let count = read(report[0], &buffer, buffer.count)
             if count < 0, errno == EINTR { continue }
-            guard count > 0 else { exit(isReady ? 0 : 1) }
+            guard count > 0 else {
+                close(report[0])
+                return isReady
+            }
             isReady = isReady || buffer.prefix(count).contains(readyMark)
             let text = buffer.prefix(count).filter { $0 != readyMark }
-            FileHandle.standardError.write(Data(text))
+            onMessage(String(decoding: text, as: UTF8.self))
         }
     }
 
@@ -67,19 +69,19 @@ enum Background {
     }
 
     /// Called in the background process before it prints anything.
-    static func beginReporting() {
+    @MainActor static func beginReporting() {
         signal(SIGPIPE, SIG_IGN)
         _ = fcntl(reportDescriptor, F_SETFD, FD_CLOEXEC)
         isReporting = true
     }
 
-    static func report(_ message: String) {
+    @MainActor static func report(_ message: String) {
         guard isReporting else { return }
         write(message, to: reportDescriptor)
     }
 
     /// Lets the waiting `bsdbox start` end.
-    static func endReporting(isReady: Bool) {
+    @MainActor static func endReporting(isReady: Bool) {
         guard isReporting else { return }
         if isReady { write("\0", to: reportDescriptor) }
         isReporting = false

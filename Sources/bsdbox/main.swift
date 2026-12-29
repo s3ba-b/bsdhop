@@ -31,33 +31,40 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
 }
 
 let usage = """
-    usage: bsdbox start [option ...] <disk-image.raw>
-               start FreeBSD in the background
-               --share    show a macOS directory in FreeBSD as /mnt/mac
-               --forward  pass connections from a port on macOS to a port in FreeBSD;
-                          <port> or <macOS port>:<FreeBSD port>, can be repeated
-               --console  stay in this terminal window and show the FreeBSD console
-           bsdbox status
-               show whether the machine is running
-           bsdbox stop
-               shut FreeBSD down
+    usage: bsdbox
+               open a shell in the default system
+           bsdbox [--] <command> [argument ...]
+               run a command in the default system
+           bsdbox -d <name> [<command> [argument ...]]
+               the same in another system
 
-    Separate FreeBSD systems in the machine:
+    Systems:
            bsdbox import <name> <base.txz>
-               create a system from an archive
-           bsdbox -d <name>
-               open a shell in this system; to leave it, type: exit
-           bsdbox -d <name> <command> [argument ...]
-               run a command in this system
+               create a system from an archive; the first one becomes the default
            bsdbox list
                show the systems
+           bsdbox set-default <name>
+               choose the default system
            bsdbox stop <name>
                stop the programs of this system
            bsdbox remove [--yes] <name>
                delete this system with all its files
 
-           bsdbox [--] <command> [argument ...]
-               run a command in the started FreeBSD
+    The machine that runs the systems. It starts when a command needs it:
+           bsdbox start [option ...] [<disk-image.raw>]
+               start it in the background; without an image, as the last time
+               --share <directory>
+                          show a macOS directory in FreeBSD as /mnt/mac
+               --forward <port> or <macOS port>:<FreeBSD port>
+                          pass connections from a port on macOS to a port in
+                          FreeBSD; can be repeated
+               --console  stay in this terminal window and show the console
+           bsdbox status
+               show whether the machine is running
+           bsdbox stop
+               shut it down
+           bsdbox --system [<command> [argument ...]]
+               open a shell or run a command in the machine itself, for repairs
            bsdbox --ping <disk-image.raw>
                check that the agent answers
     """
@@ -68,25 +75,27 @@ func failWithUsage() -> Never {
 }
 
 var arguments = Array(CommandLine.arguments.dropFirst())
-guard !arguments.isEmpty else { failWithUsage() }
 var share: URL?
 var forwardedPorts: [PortPair] = []
 var pingOnly = false
 var inBackground = false
 var withConsole = false
+var imagePath: String?
 switch arguments.first {
+case nil:
+    Systems.openShell(name: Systems.defaultName)
 case "-h", "--help":
     print(usage)
     exit(0)
 case "start":
-    let original = arguments
-    while arguments.count > 2, arguments[1].hasPrefix("--") {
+    let isPlain = arguments.count == 1
+    while arguments.count > 1, arguments[1].hasPrefix("--") {
         if arguments[1] == "--console" || arguments[1] == Background.option {
             if arguments[1] == "--console" { withConsole = true } else { inBackground = true }
             arguments.remove(at: 1)
             continue
         }
-        guard arguments.count > 3 else { failWithUsage() }
+        guard arguments.count > 2 else { failWithUsage() }
         let value = arguments[2]
         switch arguments[1] {
         case "--share":
@@ -109,11 +118,28 @@ case "start":
         }
         arguments.removeSubrange(1...2)
     }
-    guard arguments.count == 2, !arguments[1].hasPrefix("-") else { failWithUsage() }
+    guard arguments.count <= 2, arguments.count == 1 || !arguments[1].hasPrefix("-") else {
+        failWithUsage()
+    }
+    if arguments.count == 2 {
+        imagePath = arguments[1]
+    } else if let last = Settings.load() {
+        imagePath = last.image
+        if isPlain {
+            share = last.share.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            forwardedPorts = last.forward.compactMap(PortPair.init)
+        }
+    } else {
+        log("name the disk image: bsdbox start <disk-image.raw>")
+        exit(2)
+    }
     if inBackground {
         Background.beginReporting()
     } else if !withConsole {
-        Background.launch(original)
+        let isReady = Background.launch(currentSettings()) {
+            FileHandle.standardError.write(Data($0.utf8))
+        }
+        exit(isReady ? 0 : 1)
     }
 case "status" where arguments.count == 1:
     CommandClient.ask(.status)
@@ -127,25 +153,39 @@ case "-d" where arguments.count > 2:
     Systems.call(["run"] + arguments.dropFirst())
 case "list" where arguments.count == 1:
     Systems.call(["list"])
+case "set-default" where arguments.count == 2:
+    Systems.call(["set-default", arguments[1]])
 case "stop" where arguments.count == 2:
-    Systems.call(["stop", arguments[1]])
+    Systems.call(["stop", arguments[1]], startsMachine: false)
 case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "import", "list", "stop", "status", "remove":
+case "import", "list", "set-default", "stop", "status", "remove":
     failWithUsage()
-case "--ping":
-    pingOnly = true
-case "--" where arguments.count > 1:
+case "--system" where arguments.count == 1:
+    Systems.openMachineShell()
+case "--system":
     CommandClient.run(Array(arguments.dropFirst()))
+case "--ping" where arguments.count == 2:
+    pingOnly = true
+    imagePath = arguments[1]
+case "--" where arguments.count > 1:
+    Systems.call(["run", Systems.defaultName] + arguments.dropFirst())
 case let word? where !word.hasPrefix("-"):
-    CommandClient.run(arguments)
+    Systems.call(["run", Systems.defaultName] + arguments)
 default:
     failWithUsage()
 }
-guard arguments.count == 2, !arguments[1].hasPrefix("-") else { failWithUsage() }
-let image = URL(fileURLWithPath: arguments[1])
+let image = URL(fileURLWithPath: imagePath!)
+
+/// What `bsdbox start` was asked for, with full paths.
+@MainActor
+func currentSettings() -> Settings {
+    Settings(
+        image: URL(fileURLWithPath: imagePath!).path, share: share?.path,
+        forward: forwardedPorts.map(\.text))
+}
 
 /// The exit code to use when FreeBSD shuts down.
 var exitCode: Int32 = 0
@@ -214,6 +254,7 @@ var isShuttingDown = false
 func shutDownMachine() {
     guard !isShuttingDown else { return }
     isShuttingDown = true
+    server?.isShuttingDown = true
     Task { @MainActor in
         // While FreeBSD is starting, nobody would read the request.
         if await agent.waitUntilReady(timeout: .seconds(60)) {
@@ -259,6 +300,13 @@ func start() async {
     } else {
         log("ready for commands, for example: bsdbox ls /")
         log("the machine runs in the background; to shut it down: bsdbox stop")
+    }
+    if isReady {
+        do {
+            try currentSettings().save()
+        } catch {
+            log("cannot remember the settings of the machine: \(error.localizedDescription)")
+        }
     }
     Background.endReporting(isReady: isReady)
 }

@@ -1,12 +1,12 @@
 # bsdbox
 
-A macOS command-line program that will run FreeBSD in a lightweight virtual machine and execute FreeBSD commands from the macOS terminal. It uses Apple's Virtualization.framework and is written in Swift.
+A macOS command-line program that runs FreeBSD systems in a lightweight virtual machine and executes FreeBSD commands from the macOS terminal, as WSL 2 does for Linux on Windows. It uses Apple's Virtualization.framework and is written in Swift.
 
 This is a learning project, not a replacement for existing tools.
 
 ## Status
 
-Stages 1 to 8 of 9 are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, it can use a directory from macOS, macOS can reach its servers through localhost, the machine runs in the background, separate FreeBSD systems (jails) can be installed in it, and a shell can be opened in them. Hiding the machine completely is still missing.
+All 9 planned stages are done. You work in separate FreeBSD systems (jails). The machine that runs them boots a FreeBSD 16.0-CURRENT image, stays in the background and starts when a command needs it. The systems can use a directory from macOS, and macOS can reach their servers through localhost.
 
 The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/plan.md).
 
@@ -29,33 +29,37 @@ Build the program:
 scripts/build.sh
 ```
 
-Start FreeBSD. This takes about 15 seconds:
+Start the machine once with the disk image. This takes about 15 seconds. Then create a system from a `base.txz` archive (see "Separate systems"):
 
 ```sh
 bin/bsdbox start images/freebsd.raw
+bin/bsdbox import test base.txz
 ```
 
-Run commands:
+Open a shell in it, or run single commands:
 
 ```sh
+bin/bsdbox
 bin/bsdbox ls /
 bin/bsdbox sh -c 'ls /etc | wc -l'
 ```
 
-The machine runs in the background, so the terminal window can be closed. See what is running, and shut FreeBSD down:
+From now on, the machine starts by itself when a command needs it, with the same image, `--share` and `--forward` as the last time. These settings are in `~/Library/Application Support/bsdbox/settings.json`. The machine runs in the background until you stop it:
 
 ```sh
 bin/bsdbox status
 bin/bsdbox stop
 ```
 
-Shut FreeBSD down before you turn the Mac off or disconnect the drive with the image. FreeBSD does not start by itself after you log in to macOS.
+Shut FreeBSD down before you turn the Mac off or disconnect the drive with the image. It does not start by itself after you log in to macOS, only with the first command.
 
-Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdbox itself. Commands run as root, without a terminal. For full-screen programs such as `vi`, open a shell in a separate system, see below.
+Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdbox itself. Commands run as root, without a terminal. For full-screen programs such as `vi`, open a shell with `bsdbox`.
+
+`bsdbox --system` opens a shell in the machine itself, and `bsdbox --system <command>` runs a command there. This is for repairs and for things a system cannot do, such as loading kernel modules.
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdbox/machine.log`. To use the console, start the machine with `bin/bsdbox start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `import`, `list` and `remove` are commands of bsdbox. To run a FreeBSD command with such a name, write `bsdbox -- <command>`.
+`start`, `status`, `stop`, `import`, `list`, `set-default` and `remove` are commands of bsdbox. To run a FreeBSD command with such a name, write `bsdbox -- <command>`.
 
 ## Installing the agent
 
@@ -71,7 +75,7 @@ The agent is a small Rust program that runs in FreeBSD and talks to macOS over a
    scripts/sync-image.sh images/freebsd.raw
    ```
 
-4. In FreeBSD, on the console (`start --console`), install it: `sh /boot/efi/bsdbox/install.sh`, then `shutdown -p now`. Once an agent is installed, `bin/bsdbox sh /boot/efi/bsdbox/install.sh` does the same from macOS
+4. In FreeBSD, on the console (`start --console`), install it: `sh /boot/efi/bsdbox/install.sh`, then `shutdown -p now`. Once an agent is installed, `bin/bsdbox --system sh /boot/efi/bsdbox/install.sh` does the same from macOS, unless the protocol version has changed
 
 After changing the agent, repeat only `build-agent.sh`, `sync-image.sh` and step 4.
 
@@ -128,9 +132,11 @@ bin/bsdbox -d web freebsd-version
 bin/bsdbox -d web pkg install -y nginx
 bin/bsdbox list
 bin/bsdbox stop web
+bin/bsdbox set-default web
 bin/bsdbox remove web
 ```
 
+- The first system becomes the default one, which is used by commands without `-d`.
 - `bsdbox -d web` opens a shell. Full-screen programs, Ctrl-C and changes of the window size work in it. Type `exit` to leave. Closing the window ends the programs started in it.
 - A system starts with its first command, together with the services enabled in its `/etc/rc.conf`, and runs until `stop <name>` or until the machine stops.
 - The directory from `--share` is `/mnt/mac` in every system. `--forward` works too, because the network is shared. Two systems cannot use the same port.
@@ -138,4 +144,4 @@ bin/bsdbox remove web
 - FreeBSD 15.2 takes about 700 MB. A new disk image has about 2.1 GB of free space.
 - Do not treat a system as a safe place for programs you do not trust: they can change the shared directory and use the network.
 
-To test this, start the machine with `--share <directory>` and run `scripts/test-systems.sh <directory> base.txz`. To test the shell, run `scripts/test-session.sh <name of a system>`; at the end, it shuts the machine down.
+To test this, start the machine with `--share <directory>` and run `scripts/test-systems.sh <directory> base.txz`. To test the shell, run `scripts/test-session.sh <name of a system>`; at the end, it shuts the machine down. To test the default system and the automatic start, run `scripts/test-default.sh images/freebsd.raw <name of a system>` while no machine is running.

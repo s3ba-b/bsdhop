@@ -7,6 +7,7 @@ import os, pty, re, signal, subprocess, sys, time
 
 BSDBOX, IMAGE = sys.argv[1:]
 LOG = os.path.expanduser("~/Library/Application Support/bsdbox/machine.log")
+SETTINGS = os.path.expanduser("~/Library/Application Support/bsdbox/settings.json")
 failed = False
 
 
@@ -58,9 +59,10 @@ def wait_for_end(pid, seconds):
 
 def clean():
     """True if the previous shutdown wrote everything to the disk."""
-    return bsdbox("sh", "-c", "dmesg | grep -c 'not properly dismounted'")[1].strip() == "0"
+    return bsdbox("--system", "sh", "-c", "dmesg | grep -c 'not properly dismounted'")[1].strip() == "0"
 
 
+settings = open(SETTINGS).read() if os.path.exists(SETTINGS) else None
 if process():
     sys.exit("a machine is already running; stop it first: bsdbox stop")
 check("status without a machine", bsdbox("status")[0] == 1)
@@ -71,13 +73,13 @@ check("a failed start is reported", code == 1 and "No such file" in text)
 output = in_terminal("start", IMAGE, until=b"bsdbox stop")
 check("start in a terminal", "ready for commands" in output)
 time.sleep(1)
-check("works after the terminal is closed", bsdbox("echo", "hello") == (0, "hello\n"))
+check("works after the terminal is closed", bsdbox("--system", "echo", "hello") == (0, "hello\n"))
 first = process()
 session = os.getsid(first) if first else None
 check("has a session of its own", session == first)
 code, text = bsdbox("start", IMAGE)
 check("a second start is refused", code == 1 and "already running" in text and process() == first)
-bsdbox("sh", "-c", "echo kept >/var/tmp/bsdbox-kept")
+bsdbox("--system", "sh", "-c", "echo kept >/var/tmp/bsdbox-kept")
 start = time.time()
 code, text = bsdbox("stop")
 check("stop", code == 0 and wait_for_end(first, 1), f"{time.time() - start:.0f} s")
@@ -98,11 +100,16 @@ check("closing a --console window stops the machine", "ready for commands" in ou
 
 code, text = bsdbox("start", IMAGE)
 check("every shutdown was clean", code == 0 and clean()
-      and bsdbox("cat", "/var/tmp/bsdbox-kept")[1] == "kept\n")
-bsdbox("rm", "/var/tmp/bsdbox-kept")
+      and bsdbox("--system", "cat", "/var/tmp/bsdbox-kept")[1] == "kept\n")
+bsdbox("--system", "rm", "/var/tmp/bsdbox-kept")
 last = process()
 os.kill(last, signal.SIGTERM)
 check("kill shuts FreeBSD down", wait_for_end(last, 60)
       and "Uptime" in open(LOG, errors="replace").read())
+# The user's next start should not depend on this test.
+if settings is None:
+    os.remove(SETTINGS)
+else:
+    open(SETTINGS, "w").write(settings)
 sys.exit(failed)
 PYTHON

@@ -4,6 +4,8 @@
 set -u
 root=/usr/local/bsdbox
 share=/mnt/mac
+# Holds the name of the system for commands that name none.
+default_file=$root/.default
 
 fail() { echo "bsdbox: $*" >&2; exit 1; }
 
@@ -18,6 +20,28 @@ check_name() {
 check_exists() {
     check_name "$1"
     [ -d "$root/$1" ] || fail "there is no system $1; see: bsdbox list"
+}
+
+default_name() { cat "$default_file" 2>/dev/null; }
+
+set_default() {
+    echo "$1" >"$default_file"
+    sync
+}
+
+# Sets $system. The name @default stands for the default system.
+choose() {
+    system=$1
+    if [ "$system" = @default ]; then
+        system=$(default_name)
+        if [ -z "$system" ]; then
+            if ls -d "$root"/*/ >/dev/null 2>&1; then
+                fail "there is no default system; choose one from: bsdbox list; with: bsdbox set-default <name>"
+            fi
+            fail "there is no system yet; add one with: bsdbox import <name> <base.txz>"
+        fi
+    fi
+    check_exists "$system"
 }
 
 is_running() { jls -j "$1" jid >/dev/null 2>&1; }
@@ -59,6 +83,7 @@ import() { # name; the archive comes from the standard input
     mv "$new" "$root/$1" || exit 1
     trap - EXIT
     echo "imported $1: FreeBSD $("$root/$1/bin/freebsd-version" -u)"
+    [ -n "$(default_name)" ] || { set_default "$1" && echo "$1 is now the default system"; }
 }
 
 start() {
@@ -107,24 +132,29 @@ case ${1-} in
 import)
     import "$2" ;;
 run)
-    check_exists "$2"
-    system=$2
+    choose "$2"
     shift 2
     is_running "$system" || locked start "$system" || exit 255
     # sh gives the usual exit codes 126 and 127 for programs that cannot run.
     # shellcheck disable=SC2016
     exec jexec -l "$system" /bin/sh -c 'exec "$0" "$@"' "$@" ;;
 shell)
-    check_exists "$2"
-    is_running "$2" || locked start "$2" || exit 255
+    choose "$2"
+    is_running "$system" || locked start "$system" || exit 255
     # su opens the login shell that the user has in this system.
-    exec jexec -l "$2" /usr/bin/su -l root ;;
+    exec jexec -l "$system" /usr/bin/su -l root ;;
+set-default)
+    check_exists "$2"
+    set_default "$2"
+    echo "$2 is now the default system" ;;
 list)
     for directory in "$root"/*/; do
         [ -d "$directory" ] || { echo "no systems; add one with: bsdbox import <name> <base.txz>"; exit; }
         name=$(basename "$directory")
         is_running "$name" && state=running || state=stopped
-        printf '%-16s %-8s FreeBSD %s\n' "$name" $state "$("${directory}bin/freebsd-version" -u)"
+        [ "$name" = "$(default_name)" ] && mark=' (default)' || mark=
+        printf '%-16s %-8s FreeBSD %s%s\n' "$name" $state \
+            "$("${directory}bin/freebsd-version" -u)" "$mark"
     done ;;
 stop)
     check_exists "$2"
@@ -140,7 +170,11 @@ remove)
     delete "$root/$2"
     [ ! -e "$root/$2" ] || fail "cannot delete all files of $2"
     rm -f "/var/run/bsdbox-$2.conf" "/var/log/bsdbox-$2.log"
-    echo "removed $2" ;;
+    echo "removed $2"
+    if [ "$(default_name)" = "$2" ]; then
+        rm "$default_file"
+        echo "it was the default system; choose another one with: bsdbox set-default <name>"
+    fi ;;
 locked-start)
     start "$2" ;;
 locked-stop)

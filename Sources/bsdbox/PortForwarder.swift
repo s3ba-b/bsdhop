@@ -5,6 +5,8 @@ struct PortPair {
     let mac: UInt16
     let bsd: UInt16
 
+    var text: String { "\(mac):\(bsd)" }
+
     /// Reads "8080" or "8080:80".
     init?(_ text: String) {
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)

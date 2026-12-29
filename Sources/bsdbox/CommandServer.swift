@@ -5,6 +5,7 @@ import Foundation
 final class CommandServer {
     private let agent: AgentClient
     private let listener: any DispatchSourceRead
+    var isShuttingDown = false
     /// Describes the machine for `bsdbox status`.
     var describe: (@MainActor () -> String)?
     /// Shuts FreeBSD down for `bsdbox stop`.
@@ -37,6 +38,9 @@ private final class CommandConnection: AgentStream {
     private let server: CommandServer
     private var decoder = FrameDecoder()
     private var id: UInt32?
+    /// Frames that arrived while FreeBSD was still starting.
+    private var waiting: [Frame]?
+    private var isClosed = false
 
     init(descriptor: Int32, agent: AgentClient, server: CommandServer) {
         self.agent = agent
@@ -59,13 +63,34 @@ private final class CommandConnection: AgentStream {
         }
     }
 
+    /// Keeps the command until FreeBSD can run it.
+    private func waitForAgent(_ first: Frame) {
+        waiting = [first]
+        Task { @MainActor in
+            let isReady = await agent.waitUntilReady(timeout: .seconds(60))
+            let frames = waiting ?? []
+            waiting = nil
+            guard !isClosed else { return }
+            guard isReady else {
+                return reply(.failed("the agent in FreeBSD does not answer; see README.md"))
+            }
+            for frame in frames { passToAgent(frame) }
+        }
+    }
+
     private func passToAgent(_ frame: Frame) {
+        if waiting != nil, frame.kind != .exec, frame.kind != .terminal {
+            // The client sends at most Frame.window bytes without credit.
+            waiting?.append(frame)
+            return
+        }
         var frame = frame
         switch frame.kind {
         case .exec where id == nil, .terminal where id == nil:
-            guard agent.isReady else {
-                return reply(.failed("FreeBSD is still starting; try again in a moment"))
+            guard !server.isShuttingDown else {
+                return reply(.failed("FreeBSD is shutting down; try again in a moment"))
             }
+            guard agent.isReady else { return waitForAgent(frame) }
             let id = agent.open(self)
             self.id = id
             frame.id = id
@@ -87,6 +112,7 @@ private final class CommandConnection: AgentStream {
 
     /// If the user closed the terminal or a pipe, the command gets SIGHUP.
     private func disconnected() {
+        isClosed = true
         channel.close(flags: .stop)
         if let id { agent.cancel(id) }
     }

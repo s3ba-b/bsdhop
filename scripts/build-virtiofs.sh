@@ -12,7 +12,7 @@ source=$root/freebsd-src
 commit=9c8d81a3524ffb032a8a87f4891f0c310270b784
 
 # Modules must match the kernel exactly; others can crash it.
-if ! "$bsdbox" uname -v </dev/null | grep -q "$(echo $commit | cut -c1-12)"; then
+if ! "$bsdbox" --system uname -v </dev/null | grep -q "$(echo $commit | cut -c1-12)"; then
     echo "build-virtiofs.sh: the running FreeBSD is not built from $commit" >&2
     exit 1
 fi
@@ -42,10 +42,10 @@ apply_review D55047 182490 ea08c8b9bac2628d95e9f620f1311db925062139099f4bf453705
 git -C "$source" apply "$root/guest/virtiofs/bsdbox.patch"
 
 echo "copying the source to FreeBSD"
-"$bsdbox" sh -c 'rm -rf /var/tmp/bsdbox-src && mkdir -p /var/tmp/bsdbox-src' </dev/null
+"$bsdbox" --system sh -c 'rm -rf /var/tmp/bsdbox-src && mkdir -p /var/tmp/bsdbox-src' </dev/null
 COPYFILE_DISABLE=1 tar -C "$source" --no-xattrs --exclude=sys/contrib/device-tree \
     --exclude=sys/contrib/dev --exclude=sys/contrib/openzfs -cf - sys |
-    "$bsdbox" tar -C /var/tmp/bsdbox-src -xf -
+    "$bsdbox" --system tar -C /var/tmp/bsdbox-src -xf -
 
 echo "building the modules"
-"$bsdbox" sh -s <"$root/guest/virtiofs/build.sh"
+"$bsdbox" --system sh -s <"$root/guest/virtiofs/build.sh"
