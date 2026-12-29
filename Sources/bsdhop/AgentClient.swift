@@ -16,6 +16,7 @@ final class AgentClient {
     let machineOutput: FileHandle
 
     private(set) var isReady = false
+    private var hasReportedVersion = false
     private var streams: [UInt32: any AgentStream] = [:]
     private var lastID: UInt32 = 0
 
@@ -102,7 +103,12 @@ final class AgentClient {
         switch frame.kind {
         case .hello, .pong:
             guard frame.payload.first == Frame.version else {
-                return log("the agent uses another protocol version; install it again")
+                // The agent answers every ping, but one message is enough.
+                if !hasReportedVersion {
+                    log("the agent uses another protocol version; install it again")
+                }
+                hasReportedVersion = true
+                return
             }
             if frame.kind == .hello, isReady {
                 inFlight = 0

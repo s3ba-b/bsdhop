@@ -14,6 +14,7 @@ final class CommandServer {
     init(agent: AgentClient) throws {
         self.agent = agent
         let descriptor = try CommandSocket.listen()
+        Background.clearLog()
         listener = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: .main)
         listener.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.accept(from: descriptor) }

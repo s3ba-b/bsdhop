@@ -170,7 +170,7 @@ bin/bsdhop sh -c 'printf "HTTP/1.0 200 OK\r\n\r\nhello from FreeBSD\n" | nc -N -
 curl localhost:8080
 ```
 
-To test commands, start the machine and run `scripts/test-commands.sh`. To test forwarding, see the first lines of `scripts/test-forward.sh`.
+The agent has unit tests, which run on macOS without a machine: `cargo test --manifest-path agent/Cargo.toml`. To test commands, start the machine and run `scripts/test-commands.sh`. To test forwarding, see the first lines of `scripts/test-forward.sh`.
 
 To test starting and stopping, run `scripts/test-background.sh images/freebsd.raw` while no machine is running.
 

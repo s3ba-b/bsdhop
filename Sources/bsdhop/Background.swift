@@ -19,7 +19,7 @@ enum Background {
         let log: Int32
         do {
             try CommandSocket.createDirectory()
-            log = open(logFile, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0o600)
+            log = open(logFile, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o600)
             guard log >= 0, pipe(&report) == 0 else { throw CommandSocket.currentError() }
             try spawn(["start", option] + settings.arguments, log: log, report: report[1])
         } catch {
@@ -73,6 +73,13 @@ enum Background {
         signal(SIGPIPE, SIG_IGN)
         _ = fcntl(reportDescriptor, F_SETFD, FD_CLOEXEC)
         isReporting = true
+    }
+
+    /// Empties the log of the previous machine. Called only when it is certain that
+    /// no other machine is running, because that one would lose its log.
+    @MainActor static func clearLog() {
+        guard isReporting else { return }
+        ftruncate(STDOUT_FILENO, 0)
     }
 
     @MainActor static func report(_ message: String) {

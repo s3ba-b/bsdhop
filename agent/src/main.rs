@@ -1,7 +1,8 @@
 //! The bsdhop agent. It runs in FreeBSD and answers the macOS host over the
 //! second virtio serial port.
 //!
-//! It runs commands and opens connections for the host. The protocol is described in docs/protocol.md.
+//! It runs commands and opens connections for the host. The protocol is
+//! described in docs/protocol.md.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -84,18 +85,27 @@ fn open_port(path: &str) -> io::Result<File> {
 }
 
 fn check(result: libc::c_int) -> io::Result<()> {
-    if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    if result == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 fn shut_down() -> io::Result<()> {
-    Command::new("/sbin/shutdown").args(["-p", "now"]).status().map(drop)
+    Command::new("/sbin/shutdown")
+        .args(["-p", "now"])
+        .status()
+        .map(drop)
 }
 
 fn main() -> ExitCode {
-    let result = disable_debugger_shortcuts().and_then(|()| open_port(PORT)).and_then(|port| {
-        let output = port.try_clone()?;
-        session::serve(port, output, shut_down)
-    });
+    let result = disable_debugger_shortcuts()
+        .and_then(|()| open_port(PORT))
+        .and_then(|port| {
+            let output = port.try_clone()?;
+            session::serve(port, output, shut_down)
+        });
     match result {
         Ok(()) => eprintln!("bsdhop-agent: {PORT} was closed"),
         Err(error) => eprintln!("bsdhop-agent: {PORT}: {error}"),

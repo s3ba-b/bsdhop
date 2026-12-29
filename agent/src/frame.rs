@@ -105,9 +105,20 @@ mod tests {
             decoder.push(&[byte]);
             frames.extend(decoder.next_frame());
         }
-        assert_eq!(frames, [
-            Frame { kind: kind::STDIN, id: 7, payload: b"abc".to_vec() },
-            Frame { kind: kind::PING, id: 0, payload: vec![] },
-        ]);
+        assert_eq!(
+            frames,
+            [
+                Frame {
+                    kind: kind::STDIN,
+                    id: 7,
+                    payload: b"abc".to_vec()
+                },
+                Frame {
+                    kind: kind::PING,
+                    id: 0,
+                    payload: vec![]
+                },
+            ]
+        );
     }
 }

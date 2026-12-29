@@ -5,8 +5,8 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
-use std::os::unix::ffi::OsStringExt;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -123,7 +123,9 @@ pub fn serve(
 fn pass_on(frame: Frame, running: &Running) {
     let mut running = running.lock().unwrap();
     // It may have just ended.
-    let Some(handle) = running.get(&frame.id) else { return };
+    let Some(handle) = running.get(&frame.id) else {
+        return;
+    };
     match frame.kind {
         kind::STDIN => drop(handle.input.send(frame.payload)),
         kind::RESIZE => {
@@ -135,7 +137,9 @@ fn pass_on(frame: Frame, running: &Running) {
                 unsafe { libc::ioctl(terminal.as_raw_fd(), libc::TIOCSWINSZ, &size) };
             }
         }
-        kind::CREDIT => handle.credit.add(number(&frame.payload, 0).unwrap_or(0) as usize),
+        kind::CREDIT => handle
+            .credit
+            .add(number(&frame.payload, 0).unwrap_or(0) as usize),
         kind::SIGNAL => match &handle.target {
             Target::ProcessGroup(group) | Target::Terminal(group, _) => {
                 if let Some(&signal) = frame.payload.first() {
@@ -163,7 +167,10 @@ fn pass_on(frame: Frame, running: &Running) {
 /// Makes closing the connection tell the server at once. A normal close does not
 /// reach a server that is waiting for room to send more data.
 fn reset_on_close(stream: &TcpStream) {
-    let option = libc::linger { l_onoff: 1, l_linger: 0 };
+    let option = libc::linger {
+        l_onoff: 1,
+        l_linger: 0,
+    };
     // SAFETY: the pointer and size describe `option`, which outlives the call.
     unsafe {
         libc::setsockopt(
@@ -189,8 +196,20 @@ fn start(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
     let to_host = output.clone();
     thread::spawn(move || feed(stdin, &receiver, id, &to_host));
 
-    let stdout = forward(child.stdout.take().unwrap(), kind::STDOUT, id, output, &credit);
-    let stderr = forward(child.stderr.take().unwrap(), kind::STDERR, id, output, &credit);
+    let stdout = forward(
+        child.stdout.take().unwrap(),
+        kind::STDOUT,
+        id,
+        output,
+        &credit,
+    );
+    let stderr = forward(
+        child.stderr.take().unwrap(),
+        kind::STDERR,
+        id,
+        output,
+        &credit,
+    );
 
     let (output, running) = (output.clone(), running.clone());
     thread::spawn(move || {
@@ -206,12 +225,10 @@ fn start(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
 /// Starts a command in a new pseudo-terminal, which programs use like a real one.
 fn start_terminal(frame: Frame, output: &Output, running: &Running) -> io::Result<()> {
     let id = frame.id;
-    let (child, terminal) = match spawn_terminal(&frame.payload) {
+    let (child, [terminal, sending, receiving]) = match spawn_terminal(&frame.payload) {
         Ok(result) => result,
         Err(error) => return send(output, kind::FAILED, id, &error),
     };
-    let halves = terminal.try_clone().and_then(|sending| Ok((sending, terminal.try_clone()?)));
-    let (sending, receiving) = halves?;
     let target = Target::Terminal(child.id() as libc::pid_t, terminal);
     let (receiver, credit) = register(id, target, running);
 
@@ -229,24 +246,38 @@ fn start_terminal(frame: Frame, output: &Output, running: &Running) -> io::Resul
 }
 
 fn register(id: u32, target: Target, running: &Running) -> (Receiver<Vec<u8>>, Arc<Credit>) {
-    let credit = Arc::new(Credit { available: Mutex::new(WINDOW), changed: Condvar::new() });
+    let credit = Arc::new(Credit {
+        available: Mutex::new(WINDOW),
+        changed: Condvar::new(),
+    });
     let (input, receiver) = channel();
-    running.lock().unwrap().insert(id, Handle { target, input, credit: credit.clone() });
+    running.lock().unwrap().insert(
+        id,
+        Handle {
+            target,
+            input,
+            credit: credit.clone(),
+        },
+    );
     (receiver, credit)
 }
 
 /// Connects to a server in FreeBSD and passes data in both directions.
 fn connect(frame: Frame, output: &Output, running: &Running) {
     let id = frame.id;
-    let &[high, low] = frame.payload.as_slice() else { return };
+    let &[high, low] = frame.payload.as_slice() else {
+        return;
+    };
     let port = u16::from_be_bytes([high, low]);
     // Data may follow before the connection is made, so it needs a place now.
     let (receiver, credit) = register(id, Target::Connection(None), running);
     let (output, running) = (output.clone(), running.clone());
 
     thread::spawn(move || {
-        let addresses =
-            [SocketAddr::from((Ipv4Addr::LOCALHOST, port)), (Ipv6Addr::LOCALHOST, port).into()];
+        let addresses = [
+            SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            (Ipv6Addr::LOCALHOST, port).into(),
+        ];
         let halves = TcpStream::connect(&addresses[..]).and_then(|stream| {
             stream.set_nodelay(true)?;
             Ok((SendHalf(stream.try_clone()?), stream.try_clone()?, stream))
@@ -280,7 +311,9 @@ fn connect(frame: Frame, output: &Output, running: &Running) {
 
 /// Reads the number of rows and columns, 2 bytes each.
 fn window_size(payload: &[u8]) -> Option<libc::winsize> {
-    let &[a, b, c, d] = payload.get(..4)? else { return None };
+    let &[a, b, c, d] = payload.get(..4)? else {
+        return None;
+    };
     Some(libc::winsize {
         ws_row: u16::from_be_bytes([a, b]),
         ws_col: u16::from_be_bytes([c, d]),
@@ -291,7 +324,11 @@ fn window_size(payload: &[u8]) -> Option<libc::winsize> {
 
 /// The payload of a `failed` frame.
 fn failure(program: &str, error: &io::Error) -> Vec<u8> {
-    let code = if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 };
+    let code = if error.kind() == io::ErrorKind::NotFound {
+        127
+    } else {
+        126
+    };
     let mut payload = vec![code];
     payload.extend(format!("{program}: {error}").bytes());
     payload
@@ -308,17 +345,24 @@ fn spawn(payload: &[u8]) -> Result<Child, Vec<u8>> {
         .map_err(|error| failure(&program, &error))
 }
 
-fn spawn_terminal(payload: &[u8]) -> Result<(Child, File), Vec<u8>> {
+/// Returns the command and our side of its terminal three times: to change its
+/// size, to send and to receive.
+fn spawn_terminal(payload: &[u8]) -> Result<(Child, [File; 3]), Vec<u8>> {
     let invalid = || failure("terminal", &io::ErrorKind::InvalidInput.into());
     let size = window_size(payload).ok_or_else(invalid)?;
     // The type of the terminal comes before the command.
     let rest = &payload[4..];
-    let end = rest.iter().position(|&byte| byte == 0).ok_or_else(invalid)?;
+    let end = rest
+        .iter()
+        .position(|&byte| byte == 0)
+        .ok_or_else(invalid)?;
     let (program, mut command) = command(&rest[end + 1..]);
     command.env("TERM", OsString::from_vec(rest[..end].to_vec()));
 
     let mut start = || {
         let (terminal, programs_side) = open_terminal(size)?;
+        // Before the command starts, so that an error does not leave it running.
+        let ours = [terminal.try_clone()?, terminal.try_clone()?, terminal];
         command
             .stdin(programs_side.try_clone()?)
             .stdout(programs_side.try_clone()?)
@@ -334,7 +378,7 @@ fn spawn_terminal(payload: &[u8]) -> Result<(Child, File), Vec<u8>> {
             });
         }
         // `command` keeps the program's side open until this function returns.
-        Ok((command.spawn()?, terminal))
+        Ok((command.spawn()?, ours))
     };
     start().map_err(|error| failure(&program, &error))
 }
@@ -359,7 +403,9 @@ fn open_terminal(mut size: libc::winsize) -> io::Result<(File, OwnedFd)> {
 /// Returns the name of the program and the command that starts it.
 fn command(payload: &[u8]) -> (String, Command) {
     let payload = payload.strip_suffix(b"\0").unwrap_or(payload);
-    let mut words = payload.split(|&byte| byte == 0).map(|word| OsString::from_vec(word.to_vec()));
+    let mut words = payload
+        .split(|&byte| byte == 0)
+        .map(|word| OsString::from_vec(word.to_vec()));
     let program = words.next().unwrap_or_default();
     let mut command = Command::new(&program);
     command
@@ -386,7 +432,10 @@ fn feed(target: impl Write, receiver: &Receiver<Vec<u8>>, id: u32, output: &Outp
             return;
         }
         // The other side may stop reading its input. The rest is then dropped.
-        if target.as_mut().is_some_and(|target| target.write_all(&data).is_err()) {
+        if target
+            .as_mut()
+            .is_some_and(|target| target.write_all(&data).is_err())
+        {
             target = None;
         }
         if send(output, kind::CREDIT, id, &(data.len() as u32).to_be_bytes()).is_err() {
@@ -423,11 +472,18 @@ fn finish(mut child: Child, id: u32, running: &Running) -> u8 {
     // SAFETY: siginfo_t is a plain C struct that waitid fills in.
     unsafe {
         let mut info: libc::siginfo_t = std::mem::zeroed();
-        libc::waitid(libc::P_PID, child.id() as _, &mut info, libc::WEXITED | libc::WNOWAIT);
+        libc::waitid(
+            libc::P_PID,
+            child.id() as _,
+            &mut info,
+            libc::WEXITED | libc::WNOWAIT,
+        );
     }
     running.lock().unwrap().remove(&id);
     match child.wait() {
-        Ok(status) => status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) as u8,
+        Ok(status) => status
+            .code()
+            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) as u8,
         Err(_) => 255,
     }
 }
@@ -446,10 +502,15 @@ mod tests {
     impl Host {
         fn new() -> Self {
             let (stream, agent) = UnixStream::pair().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
             let output = agent.try_clone().unwrap();
             thread::spawn(move || serve(agent, output, || Ok(())));
-            let mut host = Host { stream, decoder: Decoder::default() };
+            let mut host = Host {
+                stream,
+                decoder: Decoder::default(),
+            };
             assert_eq!(host.next().kind, kind::HELLO);
             host
         }
@@ -480,8 +541,14 @@ mod tests {
                 }
                 let size = (frame.payload.len() as u32).to_be_bytes();
                 match frame.kind {
-                    kind::STDOUT => { out.extend(frame.payload); self.send(kind::CREDIT, id, &size) }
-                    kind::STDERR => { err.extend(frame.payload); self.send(kind::CREDIT, id, &size) }
+                    kind::STDOUT => {
+                        out.extend(frame.payload);
+                        self.send(kind::CREDIT, id, &size)
+                    }
+                    kind::STDERR => {
+                        err.extend(frame.payload);
+                        self.send(kind::CREDIT, id, &size)
+                    }
                     kind::EXIT | kind::FAILED => return (out, err, frame),
                     _ => {}
                 }
@@ -494,7 +561,10 @@ mod tests {
         let mut host = Host::new();
         host.send(kind::EXEC, 1, b"sh\0-c\0echo out; echo err >&2; exit 3\0");
         let (out, err, last) = host.finish(1);
-        assert_eq!((out.as_slice(), err.as_slice()), (&b"out\n"[..], &b"err\n"[..]));
+        assert_eq!(
+            (out.as_slice(), err.as_slice()),
+            (&b"out\n"[..], &b"err\n"[..])
+        );
         assert_eq!((last.kind, last.payload), (kind::EXIT, vec![3]));
     }
 
@@ -529,10 +599,20 @@ mod tests {
     #[test]
     fn terminal_has_a_size_a_type_and_an_exit_code() {
         let mut host = Host::new();
-        host.send(kind::TERMINAL, 1,
-            &[SIZE, b"xterm\0sh\0-c\0test -t 0 && stty size && echo $TERM; exit 3\0"].concat());
+        host.send(
+            kind::TERMINAL,
+            1,
+            &[
+                SIZE,
+                b"xterm\0sh\0-c\0test -t 0 && stty size && echo $TERM; exit 3\0",
+            ]
+            .concat(),
+        );
         let (out, _, last) = host.finish(1);
-        assert_eq!((out.as_slice(), last.payload), (&b"30 100\r\nxterm\r\n"[..], vec![3]));
+        assert_eq!(
+            (out.as_slice(), last.payload),
+            (&b"30 100\r\nxterm\r\n"[..], vec![3])
+        );
     }
 
     #[test]
@@ -544,7 +624,11 @@ mod tests {
         host.send(kind::RESIZE, 1, &[0, 40, 0, 120]);
         host.send(kind::STDIN, 1, b"\x03");
         let (out, _, last) = host.finish(1);
-        assert!(out.ends_with(b"40 120\r\n"), "{}", String::from_utf8_lossy(&out));
+        assert!(
+            out.ends_with(b"40 120\r\n"),
+            "{}",
+            String::from_utf8_lossy(&out)
+        );
         assert_eq!(last.payload, [5]);
     }
 
