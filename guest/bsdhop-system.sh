@@ -1,13 +1,13 @@
 #!/bin/sh
 # Runs in FreeBSD as root. Manages separate FreeBSD systems, each in a jail.
-# bsdbox on macOS calls it; see "Separate systems" in README.md.
+# bsdhop on macOS calls it; see "Separate systems" in README.md.
 set -u
-root=/usr/local/bsdbox
+root=/usr/local/bsdhop
 share=/mnt/mac
 # Holds the name of the system for commands that name none.
 default_file=$root/.default
 
-fail() { echo "bsdbox: $*" >&2; exit 1; }
+fail() { echo "bsdhop: $*" >&2; exit 1; }
 
 check_name() {
     case $1 in
@@ -19,7 +19,7 @@ check_name() {
 
 check_exists() {
     check_name "$1"
-    [ -d "$root/$1" ] || fail "there is no system $1; see: bsdbox list"
+    [ -d "$root/$1" ] || fail "there is no system $1; see: bsdhop list"
 }
 
 default_name() { cat "$default_file" 2>/dev/null; }
@@ -36,9 +36,9 @@ choose() {
         system=$(default_name)
         if [ -z "$system" ]; then
             if ls -d "$root"/*/ >/dev/null 2>&1; then
-                fail "there is no default system; choose one from: bsdbox list; with: bsdbox set-default <name>"
+                fail "there is no default system; choose one from: bsdhop list; with: bsdhop set-default <name>"
             fi
-            fail "there is no system yet; add one with: bsdbox import <name> <base.txz>"
+            fail "there is no system yet; add one with: bsdhop import <name> <base.txz>"
         fi
     fi
     check_exists "$system"
@@ -94,7 +94,7 @@ start() {
         mkdir -p "$root/$1$share"
     fi
     # `jail -r` needs the same file to undo the mounts.
-    cat >"/var/run/bsdbox-$1.conf" <<END
+    cat >"/var/run/bsdhop-$1.conf" <<END
 "$1" {
     path = "$root/$1";
     host.hostname = "$1";
@@ -105,7 +105,7 @@ start() {
     devfs_ruleset = 4;
     $mounts
     exec.clean;
-    exec.consolelog = "/var/log/bsdbox-$1.log";
+    exec.consolelog = "/var/log/bsdhop-$1.log";
     exec.start = "/bin/sh /etc/rc";
     exec.stop = "/bin/sh /etc/rc.shutdown jail";
     stop.timeout = 10;
@@ -113,19 +113,19 @@ start() {
 }
 END
     cp /etc/resolv.conf "$root/$1/etc/resolv.conf"
-    jail -q -f "/var/run/bsdbox-$1.conf" -c "$1" </dev/null >/dev/null ||
-        fail "cannot start $1; see /var/log/bsdbox-$1.log in FreeBSD"
+    jail -q -f "/var/run/bsdhop-$1.conf" -c "$1" </dev/null >/dev/null ||
+        fail "cannot start $1; see /var/log/bsdhop-$1.log in FreeBSD"
 }
 
 stop() {
     is_running "$1" || return 0
-    jail -q -f "/var/run/bsdbox-$1.conf" -r "$1" </dev/null >/dev/null ||
+    jail -q -f "/var/run/bsdhop-$1.conf" -r "$1" </dev/null >/dev/null ||
         fail "cannot stop $1"
 }
 
 # Two commands may need the same system at the same moment.
 locked() { # start or stop, name
-    lockf -k "/var/run/bsdbox-$2.lock" "$0" "locked-$1" "$2"
+    lockf -k "/var/run/bsdhop-$2.lock" "$0" "locked-$1" "$2"
 }
 
 case ${1-} in
@@ -149,7 +149,7 @@ set-default)
     echo "$2 is now the default system" ;;
 list)
     for directory in "$root"/*/; do
-        [ -d "$directory" ] || { echo "no systems; add one with: bsdbox import <name> <base.txz>"; exit; }
+        [ -d "$directory" ] || { echo "no systems; add one with: bsdhop import <name> <base.txz>"; exit; }
         name=$(basename "$directory")
         is_running "$name" && state=running || state=stopped
         [ "$name" = "$(default_name)" ] && mark=' (default)' || mark=
@@ -169,16 +169,16 @@ remove)
     locked stop "$2" || exit 1
     delete "$root/$2"
     [ ! -e "$root/$2" ] || fail "cannot delete all files of $2"
-    rm -f "/var/run/bsdbox-$2.conf" "/var/log/bsdbox-$2.log"
+    rm -f "/var/run/bsdhop-$2.conf" "/var/log/bsdhop-$2.log"
     echo "removed $2"
     if [ "$(default_name)" = "$2" ]; then
         rm "$default_file"
-        echo "it was the default system; choose another one with: bsdbox set-default <name>"
+        echo "it was the default system; choose another one with: bsdhop set-default <name>"
     fi ;;
 locked-start)
     start "$2" ;;
 locked-stop)
     stop "$2" ;;
 *)
-    fail "wrong use of bsdbox-system" ;;
+    fail "wrong use of bsdhop-system" ;;
 esac

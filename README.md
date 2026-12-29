@@ -1,4 +1,4 @@
-# bsdbox
+# bsdhop
 
 A macOS command-line program that runs FreeBSD systems in a lightweight virtual machine and executes FreeBSD commands from the macOS terminal, as WSL 2 does for Linux on Windows. It uses Apple's Virtualization.framework and is written in Swift.
 
@@ -32,41 +32,41 @@ scripts/build.sh
 Start the machine once with the disk image. This takes about 15 seconds. Then create a system from a `base.txz` archive (see "Separate systems"):
 
 ```sh
-bin/bsdbox start images/freebsd.raw
-bin/bsdbox import test base.txz
+bin/bsdhop start images/freebsd.raw
+bin/bsdhop import test base.txz
 ```
 
 Open a shell in it, or run single commands:
 
 ```sh
-bin/bsdbox
-bin/bsdbox ls /
-bin/bsdbox sh -c 'ls /etc | wc -l'
+bin/bsdhop
+bin/bsdhop ls /
+bin/bsdhop sh -c 'ls /etc | wc -l'
 ```
 
-From now on, the machine starts by itself when a command needs it, with the same image, `--share` and `--forward` as the last time. These settings are in `~/Library/Application Support/bsdbox/settings.json`. The machine runs in the background until you stop it:
+From now on, the machine starts by itself when a command needs it, with the same image, `--share` and `--forward` as the last time. These settings are in `~/Library/Application Support/bsdhop/settings.json`. The machine runs in the background until you stop it:
 
 ```sh
-bin/bsdbox status
-bin/bsdbox stop
+bin/bsdhop status
+bin/bsdhop stop
 ```
 
 Shut FreeBSD down before you turn the Mac off or disconnect the drive with the image. It does not start by itself after you log in to macOS, only with the first command.
 
-Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdbox itself. Commands run as root, without a terminal. For full-screen programs such as `vi`, open a shell with `bsdbox`.
+Input, output, error output, Ctrl-C and the exit code work as for a local command. Exit code 255 means an error of bsdhop itself. Commands run as root, without a terminal. For full-screen programs such as `vi`, open a shell with `bsdhop`.
 
-`bsdbox --system` opens a shell in the machine itself, and `bsdbox --system <command>` runs a command there. This is for repairs and for things a system cannot do, such as loading kernel modules.
+`bsdhop --system` opens a shell in the machine itself, and `bsdhop --system <command>` runs a command there. This is for repairs and for things a system cannot do, such as loading kernel modules.
 
-What FreeBSD prints on its console is in `~/Library/Application Support/bsdbox/machine.log`. To use the console, start the machine with `bin/bsdbox start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
+What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `import`, `list`, `set-default` and `remove` are commands of bsdbox. To run a FreeBSD command with such a name, write `bsdbox -- <command>`.
+`start`, `status`, `stop`, `import`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Installing the agent
 
 The agent is a small Rust program that runs in FreeBSD and talks to macOS over a second serial port. The machine must be shut down each time you run `sync-image.sh`.
 
 1. On macOS, copy the guest scripts to the image: `scripts/sync-image.sh images/freebsd.raw`
-2. In FreeBSD, export the libraries needed for linking: `sh /boot/efi/bsdbox/export-sysroot.sh`, then `shutdown -p now`
+2. In FreeBSD, export the libraries needed for linking: `sh /boot/efi/bsdhop/export-sysroot.sh`, then `shutdown -p now`
 3. On macOS, fetch the libraries, build the agent and copy it to the image:
 
    ```sh
@@ -75,11 +75,11 @@ The agent is a small Rust program that runs in FreeBSD and talks to macOS over a
    scripts/sync-image.sh images/freebsd.raw
    ```
 
-4. In FreeBSD, on the console (`start --console`), install it: `sh /boot/efi/bsdbox/install.sh`, then `shutdown -p now`. Once an agent is installed, `bin/bsdbox --system sh /boot/efi/bsdbox/install.sh` does the same from macOS, unless the protocol version has changed
+4. In FreeBSD, on the console (`start --console`), install it: `sh /boot/efi/bsdhop/install.sh`, then `shutdown -p now`. Once an agent is installed, `bin/bsdhop --system sh /boot/efi/bsdhop/install.sh` does the same from macOS, unless the protocol version has changed
 
 After changing the agent, repeat only `build-agent.sh`, `sync-image.sh` and step 4.
 
-To test the connection, shut the machine down and run `bin/bsdbox --ping images/freebsd.raw`. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down. To test commands, start the machine and run `scripts/test-commands.sh`.
+To test the connection, shut the machine down and run `bin/bsdhop --ping images/freebsd.raw`. It boots FreeBSD, prints `pong` when the agent answers, and shuts FreeBSD down. To test commands, start the machine and run `scripts/test-commands.sh`.
 
 ## Sharing a directory
 
@@ -87,16 +87,16 @@ FreeBSD has no virtiofs driver yet. `build-virtiofs.sh` builds it from code that
 
 ```sh
 scripts/build-virtiofs.sh
-bin/bsdbox stop
+bin/bsdhop stop
 ```
 
 Then start the machine with a directory. It appears in FreeBSD as `/mnt/mac`:
 
 ```sh
-bin/bsdbox start --share ~/bsd-files images/freebsd.raw
+bin/bsdhop start --share ~/bsd-files images/freebsd.raw
 ```
 
-FreeBSD can change and delete everything in this directory, and the driver is experimental. Use a separate directory with copies of files, not your home directory. Turn FreeBSD off with `bsdbox stop`.
+FreeBSD can change and delete everything in this directory, and the driver is experimental. Use a separate directory with copies of files, not your home directory. Turn FreeBSD off with `bsdhop stop`.
 
 To test sharing, run `scripts/test-share.sh ~/bsd-files`.
 
@@ -105,13 +105,13 @@ To test sharing, run `scripts/test-share.sh ~/bsd-files`.
 `--forward 8080` passes connections from port 8080 on macOS to port 8080 in FreeBSD. `--forward 8080:80` leads to port 80 instead. The option can be repeated:
 
 ```sh
-bin/bsdbox start --forward 8080 --forward 8022:22 images/freebsd.raw
+bin/bsdhop start --forward 8080 --forward 8022:22 images/freebsd.raw
 ```
 
 A server in FreeBSD may listen on 127.0.0.1. On macOS the port is open only to this Mac, not to other computers. To try it, start a server for one request, and open it from another window:
 
 ```sh
-bin/bsdbox sh -c 'printf "HTTP/1.0 200 OK\r\n\r\nhello from FreeBSD\n" | nc -N -l 127.0.0.1 8080'
+bin/bsdhop sh -c 'printf "HTTP/1.0 200 OK\r\n\r\nhello from FreeBSD\n" | nc -N -l 127.0.0.1 8080'
 curl localhost:8080
 ```
 
@@ -126,18 +126,18 @@ One machine can hold several FreeBSD systems, as WSL 2 holds several distributio
 A system is created from a `base.txz` archive. Its FreeBSD version must not be newer than the one in the machine. [FreeBSD 15.2-RELEASE](https://download.freebsd.org/releases/arm64/aarch64/15.2-RELEASE/) works; the `MANIFEST` file there contains the SHA-256 checksum. FreeBSD does not publish `base.txz` for 16.0-CURRENT.
 
 ```sh
-bin/bsdbox import web base.txz
-bin/bsdbox -d web
-bin/bsdbox -d web freebsd-version
-bin/bsdbox -d web pkg install -y nginx
-bin/bsdbox list
-bin/bsdbox stop web
-bin/bsdbox set-default web
-bin/bsdbox remove web
+bin/bsdhop import web base.txz
+bin/bsdhop -d web
+bin/bsdhop -d web freebsd-version
+bin/bsdhop -d web pkg install -y nginx
+bin/bsdhop list
+bin/bsdhop stop web
+bin/bsdhop set-default web
+bin/bsdhop remove web
 ```
 
 - The first system becomes the default one, which is used by commands without `-d`.
-- `bsdbox -d web` opens a shell. Full-screen programs, Ctrl-C and changes of the window size work in it. Type `exit` to leave. Closing the window ends the programs started in it.
+- `bsdhop -d web` opens a shell. Full-screen programs, Ctrl-C and changes of the window size work in it. Type `exit` to leave. Closing the window ends the programs started in it.
 - A system starts with its first command, together with the services enabled in its `/etc/rc.conf`, and runs until `stop <name>` or until the machine stops.
 - The directory from `--share` is `/mnt/mac` in every system. `--forward` works too, because the network is shared. Two systems cannot use the same port.
 - `remove` deletes all files of the system, but not those in `/mnt/mac`.

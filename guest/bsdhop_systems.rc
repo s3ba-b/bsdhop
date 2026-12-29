@@ -1,8 +1,8 @@
 #!/bin/sh
 
-# PROVIDE: bsdbox_systems
-# REQUIRE: bsdbox_share
-# BEFORE: bsdbox_agent
+# PROVIDE: bsdhop_systems
+# REQUIRE: bsdhop_share
+# BEFORE: bsdhop_agent
 # KEYWORD: shutdown
 
 # Stops the separate systems before the shared directory is unmounted. They
@@ -10,11 +10,11 @@
 
 . /etc/rc.subr
 
-name=bsdbox_systems
-rcvar=bsdbox_systems_enable
+name=bsdhop_systems
+rcvar=bsdhop_systems_enable
 start_cmd=:
-stop_cmd="/usr/local/libexec/bsdbox-system stop-all"
+stop_cmd="/usr/local/libexec/bsdhop-system stop-all"
 load_rc_config $name
-: ${bsdbox_systems_enable:=NO}
+: ${bsdhop_systems_enable:=NO}
 
 run_rc_command "$1"

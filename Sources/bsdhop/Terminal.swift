@@ -1,6 +1,6 @@
 import Darwin
 
-/// The terminal window that bsdbox runs in.
+/// The terminal window that bsdhop runs in.
 enum Terminal {
     /// Set once, before other threads start. `restore` may run on any thread.
     nonisolated(unsafe) private static var saved: termios?

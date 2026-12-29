@@ -3,10 +3,10 @@
 # The last test shuts the machine down.
 # Usage: scripts/test-session.sh <name of the system>
 root=$(cd "$(dirname "$0")/.." && pwd)
-exec python3 -I - "$root/bin/bsdbox" "${1:?usage: test-session.sh <name of the system>}" <<'PYTHON'
+exec python3 -I - "$root/bin/bsdhop" "${1:?usage: test-session.sh <name of the system>}" <<'PYTHON'
 import fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 
-BSDBOX, SYSTEM = sys.argv[1:]
+BSDHOP, SYSTEM = sys.argv[1:]
 PROMPT = "# "
 failed = False
 
@@ -19,13 +19,13 @@ def check(name, good, detail=""):
 
 
 def plain(*words, text=""):
-    result = subprocess.run([BSDBOX, *words], input=text, text=True, timeout=20,
+    result = subprocess.run([BSDHOP, *words], input=text, text=True, timeout=20,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return result.returncode, result.stdout
 
 
 class Window:
-    """A terminal window. A local shell in it runs bsdbox and then reports."""
+    """A terminal window. A local shell in it runs bsdhop and then reports."""
 
     def __init__(self, system=SYSTEM, rows=30, columns=100):
         self.text = ""
@@ -34,7 +34,7 @@ class Window:
             os.environ["TERM"] = "xterm-256color"
             script = ('echo "before=$(stty -g)="; "$0" -d "$1"; code=$?; '
                       'echo "after=$(stty -g)="; echo "code=$code="')
-            os.execv("/bin/sh", ["/bin/sh", "-c", script, BSDBOX, system])
+            os.execv("/bin/sh", ["/bin/sh", "-c", script, BSDHOP, system])
         self.resize(rows, columns)
 
     def resize(self, rows, columns):
@@ -148,7 +148,7 @@ window.close()
 
 window = Window()
 window.open()
-client = subprocess.run(["pgrep", "-P", str(window.pid), "bsdbox"], capture_output=True, text=True)
+client = subprocess.run(["pgrep", "-P", str(window.pid), "bsdhop"], capture_output=True, text=True)
 os.kill(int(client.stdout), signal.SIGTERM)
 code = window.ending()
 check("terminal after kill", code == (128 + signal.SIGTERM, True), code)

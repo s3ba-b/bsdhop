@@ -1,24 +1,24 @@
 #!/bin/sh
 
-# PROVIDE: bsdbox_share
+# PROVIDE: bsdhop_share
 # REQUIRE: FILESYSTEMS
 # KEYWORD: shutdown
 
-# Mounts the directory given to `bsdbox start --share` at /mnt/mac.
+# Mounts the directory given to `bsdhop start --share` at /mnt/mac.
 
 . /etc/rc.subr
 
-name=bsdbox_share
-rcvar=bsdbox_share_enable
-start_cmd=bsdbox_share_start
-stop_cmd=bsdbox_share_stop
+name=bsdhop_share
+rcvar=bsdhop_share_enable
+start_cmd=bsdhop_share_start
+stop_cmd=bsdhop_share_stop
 load_rc_config $name
-: ${bsdbox_share_enable:=NO}
+: ${bsdhop_share_enable:=NO}
 
-modules=/usr/local/lib/bsdbox
+modules=/usr/local/lib/bsdhop
 directory=/mnt/mac
 
-bsdbox_share_start()
+bsdhop_share_start()
 {
     # Without --share there is no virtio file system device (1af4:105a).
     pciconf -l | grep -q 'vendor=0x1af4 device=0x105a' || return 0
@@ -38,7 +38,7 @@ bsdbox_share_start()
     mount -t virtiofs mac $directory
 }
 
-bsdbox_share_stop()
+bsdhop_share_stop()
 {
     # FreeBSD hangs at shutdown if the directory is still mounted.
     if mount -p | grep -q "[[:space:]]$directory[[:space:]]virtiofs"; then

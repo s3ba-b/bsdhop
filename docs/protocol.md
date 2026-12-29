@@ -1,6 +1,6 @@
 # Protocol
 
-The same frames are used in two places: on the serial port between macOS and the agent, and on the Unix socket between `bsdbox <command>` and `bsdbox start`.
+The same frames are used in two places: on the serial port between macOS and the agent, and on the Unix socket between `bsdhop <command>` and `bsdhop start`.
 
 | Field | Size | Meaning |
 | --- | --- | --- |
@@ -17,9 +17,9 @@ The same frames are used in two places: on the serial port between macOS and the
 | 03 | signal | to agent | Signal number, 1 byte. Sent to the command's process group |
 | 04 | credit | both | Number of bytes consumed, 4 bytes |
 | 05 | ping | to agent | Empty |
-| 06 | shutdown | to agent, or from `bsdbox stop` to `bsdbox start` | Empty. The connection of `bsdbox stop` ends when the machine has stopped |
+| 06 | shutdown | to agent, or from `bsdhop stop` to `bsdhop start` | Empty. The connection of `bsdhop stop` ends when the machine has stopped |
 | 07 | connect | to agent | TCP port in FreeBSD, 2 bytes, big-endian |
-| 08 | status | from `bsdbox status` to `bsdbox start` | Empty. The answer is `stdout` with text for people, then `exit` |
+| 08 | status | from `bsdhop status` to `bsdhop start` | Empty. The answer is `stdout` with text for people, then `exit` |
 | 09 | terminal | to agent | Rows and columns, 2 bytes each, big-endian; then the type of the terminal (`TERM`), the program and its arguments, each followed by a zero byte |
 | 0A | resize | to agent | New number of rows and columns, 2 bytes each, big-endian |
 | 11 | hello | from agent | Protocol version, 1 byte. Sent when the agent starts |

@@ -1,6 +1,6 @@
 import Foundation
 
-/// How the machine was started the last time. Lets bsdbox start it by itself.
+/// How the machine was started the last time. Lets bsdhop start it by itself.
 struct Settings: Codable {
     var image: String
     var share: String?
@@ -19,7 +19,7 @@ struct Settings: Codable {
         try encoder.encode(self).write(to: Self.file, options: .atomic)
     }
 
-    /// The arguments for `bsdbox start`.
+    /// The arguments for `bsdhop start`.
     var arguments: [String] {
         (share.map { ["--share", $0] } ?? []) + forward.flatMap { ["--forward", $0] } + [image]
     }

@@ -1,13 +1,13 @@
 #!/bin/sh
 # Test port forwarding. Start the machine first:
-# bin/bsdbox start --forward 18007:7 --forward 18079:79 --forward 18080:80 \
+# bin/bsdhop start --forward 18007:7 --forward 18079:79 --forward 18080:80 \
 #     --forward 18081 images/freebsd.raw
 root=$(cd "$(dirname "$0")/.." && pwd)
-exec python3 -I - "$root/bin/bsdbox" <<'PYTHON'
+exec python3 -I - "$root/bin/bsdhop" <<'PYTHON'
 import hashlib, os, re, socket, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
-BSDBOX = sys.argv[1]
+BSDHOP = sys.argv[1]
 ECHO, DOWNLOAD, HASH, SPARE = 18007, 18079, 18080, 18081
 SIZE = 50_000_000
 failed = False
@@ -20,7 +20,7 @@ def check(name, good, detail=""):
 
 
 def bsd(script, timeout=20):
-    result = subprocess.run([BSDBOX, "--system", "sh", "-s"], input=script.encode(),
+    result = subprocess.run([BSDHOP, "--system", "sh", "-s"], input=script.encode(),
                             stdout=subprocess.PIPE, timeout=timeout)
     return result.stdout.decode().strip()
 
@@ -61,14 +61,14 @@ def refused(port):
 
 # inetd listens only on 127.0.0.1 in FreeBSD.
 want = bsd(f"""
-cat >/var/run/bsdbox-test.conf <<END
+cat >/var/run/bsdhop-test.conf <<END
 echo stream tcp nowait root internal
-finger stream tcp nowait root /bin/cat cat /var/tmp/bsdbox-test
+finger stream tcp nowait root /bin/cat cat /var/tmp/bsdhop-test
 http stream tcp nowait root /sbin/sha256 sha256 -q
 END
-head -c {SIZE} /dev/random >/var/tmp/bsdbox-test
-inetd -a 127.0.0.1 -R 0 -p /var/run/bsdbox-test.pid /var/run/bsdbox-test.conf
-sha256 -q /var/tmp/bsdbox-test
+head -c {SIZE} /dev/random >/var/tmp/bsdhop-test
+inetd -a 127.0.0.1 -R 0 -p /var/run/bsdhop-test.pid /var/run/bsdhop-test.conf
+sha256 -q /var/tmp/bsdhop-test
 """)
 try:
     check("small answer", exchange(ECHO, b"hello") == b"hello")
@@ -111,7 +111,7 @@ try:
         check("a stalled client blocks nobody",
               exchange(ECHO, b"x") == b"x" and bsd("echo y") == "y")
     time.sleep(1)
-    check("server is told that a client left", bsd("pgrep -f '^cat /var/tmp/bsdbox-test'") == "")
+    check("server is told that a client left", bsd("pgrep -f '^cat /var/tmp/bsdhop-test'") == "")
 
     with ThreadPoolExecutor(1) as pool:
         download = pool.submit(exchange, DOWNLOAD, b"")
@@ -125,7 +125,7 @@ try:
               f"slowest {max(times) * 1000:.0f} ms")
 
     check("port without a server gives an error", refused(SPARE))
-    server = subprocess.Popen([BSDBOX, "--system", "sh", "-c", "echo six | nc -6 -N -l ::1 18081"],
+    server = subprocess.Popen([BSDHOP, "--system", "sh", "-c", "echo six | nc -6 -N -l ::1 18081"],
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     time.sleep(1)
     check("server on ::1 only", exchange(SPARE, b"") == b"six\n")
@@ -134,6 +134,6 @@ try:
     except subprocess.TimeoutExpired:
         server.kill()
 finally:
-    bsd("kill $(cat /var/run/bsdbox-test.pid); rm -f /var/tmp/bsdbox-test /var/run/bsdbox-test.*")
+    bsd("kill $(cat /var/run/bsdhop-test.pid); rm -f /var/tmp/bsdhop-test /var/run/bsdhop-test.*")
 sys.exit(failed)
 PYTHON

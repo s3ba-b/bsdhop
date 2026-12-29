@@ -1,14 +1,14 @@
 #!/bin/bash
 # Test separate FreeBSD systems. Start the machine first:
-# bin/bsdbox start --share <directory> images/freebsd.raw
+# bin/bsdhop start --share <directory> images/freebsd.raw
 # The tests need about 1 GB of free space in FreeBSD. They create the systems
 # test-a and test-b, and remove them at the end.
-b=$(cd "$(dirname "$0")/.." && pwd)/bin/bsdbox
+b=$(cd "$(dirname "$0")/.." && pwd)/bin/bsdhop
 share=${1:?usage: test-systems.sh <shared directory> <base.txz>}
 archive=${2:?usage: test-systems.sh <shared directory> <base.txz>}
-systems=/usr/local/bsdbox
+systems=/usr/local/bsdhop
 work=$(mktemp -d)
-mac=$(mktemp -d "$share/bsdbox-test.XXXXXX") || exit 1
+mac=$(mktemp -d "$share/bsdhop-test.XXXXXX") || exit 1
 failed=0
 imports=()
 
@@ -59,14 +59,14 @@ sleep 4
 kill -INT $interrupted
 wait "${imports[@]}" $interrupted
 sleep 1
-check "archive newer than the kernel" "bsdbox: the archive is newer than FreeBSD in the machine" \
+check "archive newer than the kernel" "bsdhop: the archive is newer than FreeBSD in the machine" \
     "$(cat "$work/newer.txt")"
-check "archive without FreeBSD" "bsdbox: the archive does not contain a FreeBSD system" \
+check "archive without FreeBSD" "bsdhop: the archive does not contain a FreeBSD system" \
     "$(cat "$work/other.txt")"
-check "damaged archive" "bsdbox: cannot unpack the archive" "$(cat "$work/cut.txt")"
+check "damaged archive" "bsdhop: cannot unpack the archive" "$(cat "$work/cut.txt")"
 check "failed and interrupted imports leave nothing" test-a \
     "$("$b" --system sh -c "ls -A $systems | grep test-" </dev/null)"
-check "existing name" "bsdbox: the system test-a already exists" \
+check "existing name" "bsdhop: the system test-a already exists" \
     "$("$b" import test-a "$work/small.tar" 2>&1 >/dev/null | grep -v importing)"
 
 "$b" import test-b "$work/small.tar" >/dev/null 2>&1
@@ -106,5 +106,5 @@ sleep 0.5
 check "remove" "removed test-a" "$("$b" remove --yes test-a </dev/null | head -1)"
 wait
 check "remove keeps the files of macOS" "from macOS" "$(cat "$mac/file")"
-check "nothing is left" "" "$("$b" --system sh -c "ls -d $systems/*test-a* /var/run/bsdbox-test-a.conf 2>/dev/null; mount | grep test-a" </dev/null)"
+check "nothing is left" "" "$("$b" --system sh -c "ls -d $systems/*test-a* /var/run/bsdhop-test-a.conf 2>/dev/null; mount | grep test-a" </dev/null)"
 exit $failed

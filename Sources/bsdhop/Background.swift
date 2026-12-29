@@ -2,12 +2,12 @@ import Foundation
 
 /// Runs the machine in a process of its own, which outlives the terminal window.
 enum Background {
-    /// The option that marks the background process. Only bsdbox itself uses it.
+    /// The option that marks the background process. Only bsdhop itself uses it.
     static let option = "--background"
-    /// Everything FreeBSD prints on its console, and the messages of bsdbox.
+    /// Everything FreeBSD prints on its console, and the messages of bsdhop.
     static let logFile = CommandSocket.directory.appendingPathComponent("machine.log").path
 
-    /// Where the background process finds the pipe to the waiting `bsdbox start`.
+    /// Where the background process finds the pipe to the waiting `bsdhop start`.
     private static let reportDescriptor: Int32 = 3
     private static let readyMark: UInt8 = 0
     @MainActor private static var isReporting = false
@@ -23,7 +23,7 @@ enum Background {
             guard log >= 0, pipe(&report) == 0 else { throw CommandSocket.currentError() }
             try spawn(["start", option] + settings.arguments, log: log, report: report[1])
         } catch {
-            onMessage("bsdbox: cannot start the background process: \(error.localizedDescription)\n")
+            onMessage("bsdhop: cannot start the background process: \(error.localizedDescription)\n")
             return false
         }
         close(report[1])
@@ -80,7 +80,7 @@ enum Background {
         write(message, to: reportDescriptor)
     }
 
-    /// Lets the waiting `bsdbox start` end.
+    /// Lets the waiting `bsdhop start` end.
     @MainActor static func endReporting(isReady: Bool) {
         guard isReporting else { return }
         if isReady { write("\0", to: reportDescriptor) }

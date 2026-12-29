@@ -1,13 +1,13 @@
 import Foundation
 
-/// The Unix socket between `bsdbox start` and `bsdbox <command>`.
+/// The Unix socket between `bsdhop start` and `bsdhop <command>`.
 enum CommandSocket {
     static let directory = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("bsdbox")
-    static let path = directory.appendingPathComponent("bsdbox.sock").path
+        .appendingPathComponent("bsdhop")
+    static let path = directory.appendingPathComponent("bsdhop.sock").path
 
-    /// Connects to a running `bsdbox start`, or returns nil if there is none.
+    /// Connects to a running `bsdhop start`, or returns nil if there is none.
     static func connect() -> Int32? {
         withSocket { Darwin.connect($0, $1, $2) }
     }
@@ -26,7 +26,7 @@ enum CommandSocket {
         // The lock lasts as long as this process, so two machines cannot start
         // at the same moment. The descriptor stays open on purpose.
         let lock = open(
-            directory.appendingPathComponent("bsdbox.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+            directory.appendingPathComponent("bsdhop.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw currentError() }
         unlink(path)
         guard let descriptor = withSocket({ Darwin.bind($0, $1, $2) }) else { throw currentError() }

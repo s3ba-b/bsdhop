@@ -1,20 +1,20 @@
 #!/bin/sh
 
-# PROVIDE: bsdbox_agent
-# REQUIRE: devmatch bsdbox_share
+# PROVIDE: bsdhop_agent
+# REQUIRE: devmatch bsdhop_share
 # KEYWORD: shutdown
 
 . /etc/rc.subr
 
-name=bsdbox_agent
-rcvar=bsdbox_agent_enable
+name=bsdhop_agent
+rcvar=bsdhop_agent_enable
 load_rc_config $name
-: ${bsdbox_agent_enable:=NO}
+: ${bsdhop_agent_enable:=NO}
 
 # daemon(8) runs the agent in the background and restarts it if it exits.
 pidfile=/var/run/$name.pid
 procname=/usr/sbin/daemon
 command=/usr/sbin/daemon
-command_args="-P $pidfile -r -R 1 -S -T $name /usr/local/sbin/bsdbox-agent"
+command_args="-P $pidfile -r -R 1 -S -T $name /usr/local/sbin/bsdhop-agent"
 
 run_rc_command "$1"

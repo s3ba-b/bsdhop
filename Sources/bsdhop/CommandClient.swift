@@ -1,10 +1,10 @@
 import Foundation
 
-/// Runs one command through `bsdbox start`, like `ssh host command`.
+/// Runs one command through `bsdhop start`, like `ssh host command`.
 ///
 /// One thread reads the standard input, and the calling thread writes the output.
 final class CommandClient: @unchecked Sendable {
-    /// The exit code for errors of bsdbox itself, as in ssh.
+    /// The exit code for errors of bsdhop itself, as in ssh.
     static let ownError: Int32 = 255
 
     private let socket: Int32
@@ -18,7 +18,7 @@ final class CommandClient: @unchecked Sendable {
 
     private init(socket: Int32) { self.socket = socket }
 
-    /// Runs `bsdbox status` or `bsdbox stop`.
+    /// Runs `bsdhop status` or `bsdhop stop`.
     static func ask(_ kind: Frame.Kind) -> Never {
         guard let socket = CommandSocket.connect() else {
             report("no machine is running")
@@ -60,7 +60,7 @@ final class CommandClient: @unchecked Sendable {
 
     private static func startMachine() -> Int32 {
         guard let settings = Settings.load() else {
-            fail("no machine is running; start one with: bsdbox start <disk-image.raw>")
+            fail("no machine is running; start one with: bsdhop start <disk-image.raw>")
         }
         guard FileManager.default.fileExists(atPath: settings.image) else {
             fail("cannot start the machine: there is no \(settings.image); is its drive connected?")
@@ -69,7 +69,7 @@ final class CommandClient: @unchecked Sendable {
         var messages = ""
         _ = Background.launch(settings) { messages += $0 }
         // The start also fails if another command is starting the machine. Its
-        // socket then appears in a moment, and `bsdbox start` lets us wait there.
+        // socket then appears in a moment, and `bsdhop start` lets us wait there.
         for _ in 0..<30 {
             if let socket = CommandSocket.connect() { return socket }
             usleep(100_000)
@@ -86,7 +86,7 @@ final class CommandClient: @unchecked Sendable {
     private static func report(_ message: String) {
         // In raw mode, a new line would not start at the left edge.
         Terminal.restore()
-        FileHandle.standardError.write(Data("bsdbox: \(message)\n".utf8))
+        FileHandle.standardError.write(Data("bsdhop: \(message)\n".utf8))
     }
 
     private func send(_ frame: Frame) {
@@ -107,7 +107,7 @@ final class CommandClient: @unchecked Sendable {
         return true
     }
 
-    /// Ctrl-C and similar go to the command. bsdbox ends when the command does.
+    /// Ctrl-C and similar go to the command. bsdhop ends when the command does.
     private func forwardSignals() {
         for number in [SIGINT, SIGTERM, SIGQUIT, SIGHUP] {
             on(number) { [self] in send(Frame(kind: .signal, payload: [UInt8(number)])) }
@@ -115,8 +115,8 @@ final class CommandClient: @unchecked Sendable {
     }
 
     /// In a terminal session, Ctrl-C is a key that goes to FreeBSD like any
-    /// other. Real signals, such as from a closed window, end only bsdbox, and
-    /// then `bsdbox start` ends the session.
+    /// other. Real signals, such as from a closed window, end only bsdhop, and
+    /// then `bsdhop start` ends the session.
     private func followWindow() {
         on(SIGWINCH) { [self] in send(Frame(kind: .resize, payload: Terminal.size)) }
         for number in [SIGINT, SIGTERM, SIGQUIT, SIGHUP] {
@@ -167,7 +167,7 @@ final class CommandClient: @unchecked Sendable {
         switch frame.kind {
         case .stdout, .stderr:
             // If our output is a closed pipe, SIGPIPE ends the program here,
-            // and `bsdbox start` tells the command.
+            // and `bsdhop start` tells the command.
             let descriptor = frame.kind == .stdout ? STDOUT_FILENO : STDERR_FILENO
             guard Self.writeAll(frame.payload, to: descriptor) else { exit(Self.ownError) }
             send(.credit(frame.payload.count))

@@ -1,18 +1,18 @@
 #!/bin/sh
 # Build the virtiofs kernel modules and install them in FreeBSD.
-# Start the machine first: bin/bsdbox start images/freebsd.raw
+# Start the machine first: bin/bsdhop start images/freebsd.raw
 #
 # FreeBSD has no virtiofs driver yet. This script takes the kernel source of
 # the installed snapshot, adds the driver that is still under review, and adds
-# our fix (guest/virtiofs/bsdbox.patch). FreeBSD itself compiles the modules.
+# our fix (guest/virtiofs/bsdhop.patch). FreeBSD itself compiles the modules.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-bsdbox=$root/bin/bsdbox
+bsdhop=$root/bin/bsdhop
 source=$root/freebsd-src
 commit=9c8d81a3524ffb032a8a87f4891f0c310270b784
 
 # Modules must match the kernel exactly; others can crash it.
-if ! "$bsdbox" --system uname -v </dev/null | grep -q "$(echo $commit | cut -c1-12)"; then
+if ! "$bsdhop" --system uname -v </dev/null | grep -q "$(echo $commit | cut -c1-12)"; then
     echo "build-virtiofs.sh: the running FreeBSD is not built from $commit" >&2
     exit 1
 fi
@@ -39,13 +39,13 @@ apply_review() { # review, version, SHA-256
 apply_review D46295 182276 051ccd9679f3af9a489e16bdb32a6d8452484bd200b30db8fed581ff1e77b2cf
 apply_review D46296 182277 f75b7ba3855deae74d36c7073f68ba47a83f9788950e088a8140786922ff5068
 apply_review D55047 182490 ea08c8b9bac2628d95e9f620f1311db925062139099f4bf4537059a805696390
-git -C "$source" apply "$root/guest/virtiofs/bsdbox.patch"
+git -C "$source" apply "$root/guest/virtiofs/bsdhop.patch"
 
 echo "copying the source to FreeBSD"
-"$bsdbox" --system sh -c 'rm -rf /var/tmp/bsdbox-src && mkdir -p /var/tmp/bsdbox-src' </dev/null
+"$bsdhop" --system sh -c 'rm -rf /var/tmp/bsdhop-src && mkdir -p /var/tmp/bsdhop-src' </dev/null
 COPYFILE_DISABLE=1 tar -C "$source" --no-xattrs --exclude=sys/contrib/device-tree \
     --exclude=sys/contrib/dev --exclude=sys/contrib/openzfs -cf - sys |
-    "$bsdbox" --system tar -C /var/tmp/bsdbox-src -xf -
+    "$bsdhop" --system tar -C /var/tmp/bsdhop-src -xf -
 
 echo "building the modules"
-"$bsdbox" --system sh -s <"$root/guest/virtiofs/build.sh"
+"$bsdhop" --system sh -s <"$root/guest/virtiofs/build.sh"

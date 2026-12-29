@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); all 9 stages are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, `bsdbox import` creates separate FreeBSD systems in it, `bsdbox -d <name>` opens a shell in them, and `bsdbox` alone starts the machine if needed and opens a shell in the default system
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); all 9 stages are done: FreeBSD boots on this Mac, `bsdhop ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, `bsdhop import` creates separate FreeBSD systems in it, `bsdhop -d <name>` opens a shell in them, and `bsdhop` alone starts the machine if needed and opens a shell in the default system
 
 ## Goal
 
@@ -44,13 +44,13 @@ The user works in separate FreeBSD systems (jails), as with distributions in WSL
 
 | Decision | Choice | Rationale |
 | --- | --- | --- |
-| Project name | bsdbox (decided 2026-12-29) | Short, convenient as a command, does not contain "WSL", "Windows" or "FreeBSD" |
+| Project name | bsdhop (decided 2026-12-29; until then the project was called bsdbox) | Short, convenient as a command, does not contain "WSL", "Windows" or "FreeBSD". The name bsdbox was given up because the FreeBSD source tree already has a tool with that name (`tools/bsdbox`, a small program similar to busybox), and there was an older system called BSDBox (2004–2005, on SourceForge) |
 | Language on the macOS side | Swift | Virtualization.framework is an API for Swift and Objective-C, with no intermediate layer |
 | Hardware | A Mac with Apple Silicon | The FreeBSD image must be arm64 (in the file name: arm64-aarch64) |
 | Virtualization API | Virtualization.framework | Apple's built-in API for virtual machines |
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
-| Where commands find the machine | `bsdbox start` runs the machine in the background (since stage 6; before, in its own terminal window); commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
+| Where commands find the machine | `bsdhop start` runs the machine in the background (since stage 6; before, in its own terminal window); commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
 | File sharing | virtiofs, with a driver built from code under review and our own fix (decided 2026-12-29) | Tested on this Mac and fast. NFS needs administrator rights and changes in macOS, and was not tested |
 | Port forwarding | Through the agent, over the serial port (decided 2026-12-29) | Reaches servers that listen only on 127.0.0.1 in FreeBSD, and needs neither an IP address nor macOS network permissions. It is slower than TCP to the machine (stage 5) |
 | Tools | Command Line Tools | Full Xcode is not needed for building and signing |
@@ -126,13 +126,13 @@ Conclusions for stage 1 (written before the test):
 | --- | --- | --- | --- |
 | 1 | Run FreeBSD in a VM | WslCoreVm | The login: prompt from FreeBSD appears in the terminal |
 | 2 | FreeBSD agent + second virtio serial port | mini_init + hvsocket | The host sends ping, the agent answers pong |
-| 3 | Running commands from macOS | wsl.exe | `bsdbox ls /` lists the FreeBSD directories |
+| 3 | Running commands from macOS | wsl.exe | `bsdhop ls /` lists the FreeBSD directories |
 | 4 | File sharing | drvfs | A file from macOS is visible in FreeBSD under /mnt/mac |
 | 5 | Network and port forwarding | localhost (ports); gns sets IP addresses, routes and DNS | `curl localhost:8080` on macOS reaches a server in FreeBSD |
 | 6 | Background process managing the VM | wslservice.exe | The VM keeps running after the terminal is closed |
-| 7 | Importing a FreeBSD system from base.txz | `wsl --import` | `bsdbox import base.txz` creates a working jail |
-| 8 | Interactive session in a system | `wsl -d <name>` | `bsdbox -d test` opens a shell in the jail `test`; vi and Ctrl-C work in it |
-| 9 | Hiding the machine | `wsl`, `wsl --set-default`, `wsl --system` | With the machine off, `bsdbox` starts it and opens a shell in the default system |
+| 7 | Importing a FreeBSD system from base.txz | `wsl --import` | `bsdhop import base.txz` creates a working jail |
+| 8 | Interactive session in a system | `wsl -d <name>` | `bsdhop -d test` opens a shell in the jail `test`; vi and Ctrl-C work in it |
+| 9 | Hiding the machine | `wsl`, `wsl --set-default`, `wsl --system` | With the machine off, `bsdhop` starts it and opens a shell in the default system |
 
 The order is recommended, but not every stage needs the previous one. Example: NFS (stage 4) is mounted with the mount command in FreeBSD, without stage 3. Stages 1–3 already give a usable result.
 
@@ -151,7 +151,7 @@ The order is recommended, but not every stage needs the previous one. Example: N
 
 **Stage 8:** the agent passes only plain data, so a shell shows no prompt and vi does not work. The shell needs a pseudo-terminal: a terminal made by software, which programs use like a real one. Stage 8 comes before stage 9, because without a session it is hard to work in a jail at all.
 
-**Stage 9:** `bsdbox ls /` now runs in the machine. After this stage it runs in the default system, and the machine is reached only with `--system`, for repairs and for things a jail cannot do: loading kernel modules, managing disks and changing how FreeBSD boots.
+**Stage 9:** `bsdhop ls /` now runs in the machine. After this stage it runs in the default system, and the machine is reached only with `--system`, for repairs and for things a jail cannot do: loading kernel modules, managing disks and changing how FreeBSD boots.
 
 ## Stage 1 in steps
 
@@ -160,7 +160,7 @@ The order is recommended, but not every stage needs the previous one. Example: N
 3. DONE. Extract the image to a .raw file and add the file `/efi/freebsd/loader.env` to its EFI partition, with one line: `hint.vtgpu.0.disabled=1`
 4. DONE. Create the Swift project
 5. DONE. Code: VM configuration and start: VZGenericPlatformConfiguration, VZEFIBootLoader with a VZEFIVariableStore file (EFI settings), virtio disk, NAT network, one serial port, graphics device (VZVirtioGraphicsDeviceConfiguration), no USB
-6. DONE. Sign the program and run it: `scripts/run.sh images/freebsd.raw` (since stage 3: `scripts/build.sh`, then `bin/bsdbox start images/freebsd.raw`)
+6. DONE. Sign the program and run it: `scripts/run.sh images/freebsd.raw` (since stage 3: `scripts/build.sh`, then `bin/bsdhop start images/freebsd.raw`)
 
 Step 1 was checked on 2026-12-29 with the commands `xcode-select -p`, `sw_vers`, `uname -m` and `swift --version`. It is the same as in the Linux plan. Steps 2–6 were done on the same day.
 
@@ -173,7 +173,7 @@ All steps were done on 2026-12-29.
 1. Check building Rust for FreeBSD arm64. Rust 1.100.1 has a ready standard library for aarch64-unknown-freebsd, so the agent is built on macOS. The FreeBSD libraries needed for linking (`sysroot/`) come from the image itself
 2. Add the second serial port. FreeBSD shows it as `/dev/ttyV1.0`
 3. Write the agent (`agent/`) and an rc.d service that starts it on every boot (`guest/`). daemon(8) restarts the agent if it exits
-4. Test with `bin/bsdbox --ping images/freebsd.raw`
+4. Test with `bin/bsdhop --ping images/freebsd.raw`
 
 The first protocol was one word per line (`ping`, `pong`, `shutdown`). Stage 3 replaced it, because command output can contain any bytes.
 
@@ -193,10 +193,10 @@ All steps were done on 2026-12-29.
 
 1. Define a binary format for messages, with a command number in each: [protocol.md](protocol.md)
 2. Let the agent run commands and pass input, output, error output, signals and the exit code
-3. Add `bsdbox start` (the machine and the Unix socket) and `bsdbox <command>`
+3. Add `bsdhop start` (the machine and the Unix socket) and `bsdhop <command>`
 4. Test with `scripts/test-commands.sh`: 18 checks, 5 runs, all passed. They include 20 MB of random data there and back, 8 commands at once, and interrupted commands. If the agent is killed, its commands end with exit code 255, and the next command works
 
-`bsdbox ls /` took 0.02 s on a running machine.
+`bsdhop ls /` took 0.02 s on a running machine.
 
 Two problems found on the way:
 
@@ -208,7 +208,7 @@ Two problems found on the way:
 Limits of this stage:
 
 - Commands run as root in the directory `/`, without a terminal. Full-screen programs such as vi do not work.
-- A command is started directly, not through a shell. For pipes and wildcards: `bsdbox sh -c 'ls /etc | wc -l'`.
+- A command is started directly, not through a shell. For pipes and wildcards: `bsdhop sh -c 'ls /etc | wc -l'`.
 
 ## Stage 4 in steps
 
@@ -216,7 +216,7 @@ All steps were done on 2026-12-29.
 
 1. Check that the driver from reviews D46295 (version 182276), D46296 (182277) and D55047 (182490) fits the kernel of the snapshot. It does, except for the list of all modules, which is not needed
 2. Build the modules in FreeBSD: `scripts/build-virtiofs.sh`. It downloads the kernel source, applies the reviews and our fix, and takes about 1.5 minutes
-3. Add `bsdbox start --share <directory>` and a service (`guest/bsdbox_share.rc`) that mounts the directory at boot and unmounts it at shutdown
+3. Add `bsdhop start --share <directory>` and a service (`guest/bsdhop_share.rc`) that mounts the directory at boot and unmounts it at shutdown
 4. Test with `scripts/test-share.sh <directory>`: 20 checks, 5 runs, all passed. They ignore `.DS_Store` files, which Finder adds to the directory on its own
 
 On the test copy, FreeBSD read 200 MB in 1.0 s and copied 200 MB within the shared directory in 1.5 s.
@@ -225,7 +225,7 @@ Problems found in the driver:
 
 | Problem | State |
 | --- | --- |
-| Adding to a file (`>>`) failed and left zero bytes at its end. FreeBSD reads the last block through a handle opened only for writing, and Apple's server refuses that | Fixed in `guest/virtiofs/bsdbox.patch`: the driver asks for reading and writing |
+| Adding to a file (`>>`) failed and left zero bytes at its end. FreeBSD reads the last block through a handle opened only for writing, and Apple's server refuses that | Fixed in `guest/virtiofs/bsdhop.patch`: the driver asks for reading and writing |
 | Shutdown hangs if the directory is still mounted | Worked around: the service unmounts it first |
 | Mounting again after unmounting sometimes fails until the next boot ("Operation already in progress") | Not fixed. The service mounts once per boot |
 | Unloading the vtfs module crashes the kernel | Not fixed. The service never unloads it |
@@ -233,7 +233,7 @@ Problems found in the driver:
 Limits of this stage:
 
 - The modules work only with the kernel they were built for. The service checks this and refuses others. After changing the FreeBSD version, the commit in `scripts/build-virtiofs.sh` has to be changed and the modules built again.
-- FreeBSD commands run as root, but on macOS the files belong to the user who started bsdbox. FreeBSD can change and delete everything in the shared directory that this user can.
+- FreeBSD commands run as root, but on macOS the files belong to the user who started bsdhop. FreeBSD can change and delete everything in the shared directory that this user can.
 - Turn FreeBSD off with `shutdown`. `halt`, `reboot` and `poweroff` skip the services, so they may hang (an inference, not tested).
 
 ## Stage 5 in steps
@@ -242,7 +242,7 @@ All steps were done on 2026-12-29.
 
 1. Measure both ways of reaching a server in FreeBSD (table below) and choose
 2. Add TCP connections to the protocol and the agent: [protocol.md](protocol.md), section Connections
-3. Add `bsdbox start --forward <port>[:<port>]`, which listens on 127.0.0.1 and ::1 in macOS
+3. Add `bsdhop start --forward <port>[:<port>]`, which listens on 127.0.0.1 and ::1 in macOS
 4. Test with `scripts/test-forward.sh`: 12 checks (13 since stage 7), all passed in the last 5 runs. They include 50 MB in each direction, 30 connections at once, a client that stalls or leaves, and a port without a server
 
 | Measured with 200 MB, 3 runs | Through the agent | TCP to the machine's address |
@@ -261,30 +261,30 @@ Problems found on the way:
 Limits of this stage:
 
 - TCP only, no UDP. Ports are chosen when the machine starts.
-- Connections and commands share one serial port, so a large download slows commands down. During a 50 MB download, `bsdbox true` took at most 26 ms.
+- Connections and commands share one serial port, so a large download slows commands down. During a 50 MB download, `bsdhop true` took at most 26 ms.
 - The protocol has no checksums.
 
 ## Stage 6 in steps
 
 All steps were done on 2026-12-29.
 
-1. Choose how to run in the background: `bsdbox start` starts itself again in a session of its own (`setsid`), so closing the terminal does not reach it. A launchd service could also start after login, but it adds an entry to the macOS settings, and the goal of this stage does not need it
-2. `bsdbox start` waits until FreeBSD accepts commands, or prints the error. `bsdbox start --console` stays in the window, as in the earlier stages
-3. Add `bsdbox status` and `bsdbox stop`
+1. Choose how to run in the background: `bsdhop start` starts itself again in a session of its own (`setsid`), so closing the terminal does not reach it. A launchd service could also start after login, but it adds an entry to the macOS settings, and the goal of this stage does not need it
+2. `bsdhop start` waits until FreeBSD accepts commands, or prints the error. `bsdhop start --console` stays in the window, as in the earlier stages
+3. Add `bsdhop status` and `bsdhop stop`
 4. A lock file prevents two machines from starting at the same moment
 5. Test with `scripts/test-background.sh images/freebsd.raw`: 15 checks
 
 | Event | What happens |
 | --- | --- |
-| Terminal closed after `bsdbox start` | The machine keeps running |
+| Terminal closed after `bsdhop start` | The machine keeps running |
 | Window with `--console` closed | FreeBSD shuts down cleanly. Before this stage, it was like cutting the power |
-| `bsdbox stop` while FreeBSD is starting | It waits for the agent, and then shuts down cleanly |
-| `kill <process>` | The same as `bsdbox stop`. A second `kill` stops the machine by force |
+| `bsdhop stop` while FreeBSD is starting | It waits for the agent, and then shuts down cleanly |
+| `kill <process>` | The same as `bsdhop stop`. A second `kill` stops the machine by force |
 | FreeBSD does not shut down in 2 minutes | The machine is stopped by force |
 
 Limits of this stage:
 
-- What happens when macOS itself shuts down or the user logs out was not tested. Run `bsdbox stop` first.
+- What happens when macOS itself shuts down or the user logs out was not tested. Run `bsdhop stop` first.
 - The machine does not start by itself.
 - `machine.log` starts empty at each start in the background, and has no size limit.
 
@@ -301,7 +301,7 @@ All steps were done on 2026-12-29.
    | Works in a jail | yes | yes |
    | Version stays the same | yes | no: the packages move on and become newer than the kernel of the machine |
 
-2. Write `guest/bsdbox-system.sh`, which creates, starts, stops and deletes systems in FreeBSD, and the commands `import`, `-d`, `list`, `stop <name>` and `remove`
+2. Write `guest/bsdhop-system.sh`, which creates, starts, stops and deletes systems in FreeBSD, and the commands `import`, `-d`, `list`, `stop <name>` and `remove`
 3. Add a service that stops the systems before the shared directory is unmounted
 4. Test with `scripts/test-systems.sh`: 24 checks
 
@@ -326,17 +326,17 @@ All steps were done on 2026-12-29.
 
 1. Agent: start a command in a pseudo-terminal when macOS asks for one
 2. Protocol: the messages `terminal` and `resize` ([protocol.md](protocol.md)). The protocol version is now 3, so the agent has to be installed again
-3. macOS: `bsdbox -d <name>` without a command opens the login shell of root. The terminal goes into raw mode, so every key, also Ctrl-C, reaches FreeBSD
-4. Restore the macOS terminal after every ending: `exit`, an error, a killed bsdbox and a stopped machine
-5. Commands with plain data work as before. If the input or output is not a terminal, `bsdbox -d <name>` runs the shell without one: `echo ls | bsdbox -d test`
+3. macOS: `bsdhop -d <name>` without a command opens the login shell of root. The terminal goes into raw mode, so every key, also Ctrl-C, reaches FreeBSD
+4. Restore the macOS terminal after every ending: `exit`, an error, a killed bsdhop and a stopped machine
+5. Commands with plain data work as before. If the input or output is not a terminal, `bsdhop -d <name>` runs the shell without one: `echo ls | bsdhop -d test`
 6. Test with `scripts/test-session.sh <name>`: 18 checks
 
 100,000 lines of output arrived in 0.4 s. `top` works too.
 
 Limits of this stage:
 
-- Only the shell gets a terminal. `bsdbox -d test vi file` does not work; open the shell first.
-- If bsdbox is ended with `kill -9`, it cannot restore the terminal. The command `reset` does it.
+- Only the shell gets a terminal. `bsdhop -d test vi file` does not work; open the shell first.
+- If bsdhop is ended with `kill -9`, it cannot restore the terminal. The command `reset` does it.
 
 ## Stage 9 in steps
 
@@ -344,13 +344,13 @@ All steps were done on 2026-12-29.
 
 | Command | Before | Now |
 | --- | --- | --- |
-| `bsdbox` | printed the usage | opens a shell in the default system |
-| `bsdbox ls /` | ran in the machine | runs in the default system |
-| `bsdbox set-default test` | did not exist | makes `test` the default system |
-| `bsdbox --system [command]` | did not exist | opens a shell or runs a command in the machine |
-| `bsdbox start` | needed the disk image | without an image, starts the machine as the last time |
+| `bsdhop` | printed the usage | opens a shell in the default system |
+| `bsdhop ls /` | ran in the machine | runs in the default system |
+| `bsdhop set-default test` | did not exist | makes `test` the default system |
+| `bsdhop --system [command]` | did not exist | opens a shell or runs a command in the machine |
+| `bsdhop start` | needed the disk image | without an image, starts the machine as the last time |
 
-1. Add the default system. Its name is stored in the disk image, next to the systems. The first imported system becomes the default; after the default system is removed, bsdbox asks to choose another one
+1. Add the default system. Its name is stored in the disk image, next to the systems. The first imported system becomes the default; after the default system is removed, bsdhop asks to choose another one
 2. Add `--system`, and use it in the scripts and in the README
 3. Run commands without `-d` in the default system
 4. Remember the disk image, `--share` and `--forward` in `settings.json`, and start the machine when a command needs it. `status` and `stop` never start it
@@ -359,12 +359,12 @@ All steps were done on 2026-12-29.
 
 Limits of this stage:
 
-- The machine does not stop by itself when it is not used; it runs until `bsdbox stop` (decided 2026-12-29). An automatic stop could end a server that works in the background.
-- `bsdbox list` also starts the machine, because the systems are in the disk image.
+- The machine does not stop by itself when it is not used; it runs until `bsdhop stop` (decided 2026-12-29). An automatic stop could end a server that works in the background.
+- `bsdhop list` also starts the machine, because the systems are in the disk image.
 
 ## Building and signing
 
-No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each build is therefore followed by signing (both are in `scripts/build.sh`, which writes `bin/bsdbox`):
+No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each build is therefore followed by signing (both are in `scripts/build.sh`, which writes `bin/bsdhop`):
 
 1. swift build
 2. `codesign -s - -f --entitlements file.entitlements program`
@@ -404,7 +404,7 @@ Tested on this Mac:
 
 - The WSL code is under the MIT license: it may be read, copied, modified and published.
 - When copying WSL code, keep the notice Copyright (c) Microsoft Corporation and the text of the MIT license, for example in THIRD_PARTY_NOTICES.md.
-- The MIT license in WSL gives no right to Microsoft's names and logos. The project name should not contain "WSL" or "Windows"; the chosen name, bsdbox, contains neither.
+- The MIT license in WSL gives no right to Microsoft's names and logos. The project name should not contain "WSL" or "Windows"; the chosen name, bsdhop, contains neither.
 - FreeBSD is under the BSD license: it may be copied, modified and distributed if the copyright notice and license text are kept. Some components have other licenses. It is simpler not to add the image to the repo and to download it separately.
 - The name "FreeBSD" is a trademark. The FreeBSD Foundation's rules prohibit using it in a product name. It is allowed to write that a product contains the FreeBSD system.
 - BalajeS/WSL-For-FreeBSD: the repository contains an MIT license file, but the README says "TBD" (to be determined). Ask the author before copying code.
@@ -432,6 +432,8 @@ FreeBSD:
 - virtiofs driver: https://reviews.freebsd.org/D46296 and https://reviews.freebsd.org/D46295 (read the whole discussions; the code was not read)
 - Jail: https://docs.freebsd.org/en/books/handbook/jails/ (read a fragment)
 - The FreeBSD name: https://freebsdfoundation.org/legal/trademark-usage-terms-and-conditions/ (read in full)
+- The bsdbox tool in FreeBSD: https://github.com/freebsd/freebsd-src/tree/main/tools/bsdbox (read the README and the file list)
+- The older BSDBox system: https://sourceforge.net/projects/bsdbox/ (read only in a search result summary)
 
 Booting FreeBSD on a Mac:
 

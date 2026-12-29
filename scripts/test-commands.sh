@@ -1,8 +1,8 @@
 #!/bin/bash
 # Test running commands in FreeBSD. Start the machine first:
-# bin/bsdbox start images/freebsd.raw
+# bin/bsdhop start images/freebsd.raw
 root=$(cd "$(dirname "$0")/.." && pwd)
-b=$root/bin/bsdbox
+b=$root/bin/bsdhop
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failed=0

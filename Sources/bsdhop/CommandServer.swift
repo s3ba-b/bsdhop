@@ -1,14 +1,14 @@
 import Foundation
 
-/// Runs inside `bsdbox start`. Connects each `bsdbox <command>` with the agent.
+/// Runs inside `bsdhop start`. Connects each `bsdhop <command>` with the agent.
 @MainActor
 final class CommandServer {
     private let agent: AgentClient
     private let listener: any DispatchSourceRead
     var isShuttingDown = false
-    /// Describes the machine for `bsdbox status`.
+    /// Describes the machine for `bsdhop status`.
     var describe: (@MainActor () -> String)?
-    /// Shuts FreeBSD down for `bsdbox stop`.
+    /// Shuts FreeBSD down for `bsdhop stop`.
     var shutDown: (@MainActor () -> Void)?
 
     init(agent: AgentClient) throws {
@@ -30,7 +30,7 @@ final class CommandServer {
     }
 }
 
-/// One `bsdbox <command>` in another terminal window.
+/// One `bsdhop <command>` in another terminal window.
 @MainActor
 private final class CommandConnection: AgentStream {
     private let channel: DispatchIO

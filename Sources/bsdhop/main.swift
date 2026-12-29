@@ -6,7 +6,7 @@ let escapeByte: UInt8 = 0x1d
 
 @MainActor
 func log(_ message: String) {
-    let line = "bsdbox: \(message)\r\n"
+    let line = "bsdhop: \(message)\r\n"
     Background.write(line, to: STDERR_FILENO)
     Background.report(line)
 }
@@ -31,27 +31,27 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
 }
 
 let usage = """
-    usage: bsdbox
+    usage: bsdhop
                open a shell in the default system
-           bsdbox [--] <command> [argument ...]
+           bsdhop [--] <command> [argument ...]
                run a command in the default system
-           bsdbox -d <name> [<command> [argument ...]]
+           bsdhop -d <name> [<command> [argument ...]]
                the same in another system
 
     Systems:
-           bsdbox import <name> <base.txz>
+           bsdhop import <name> <base.txz>
                create a system from an archive; the first one becomes the default
-           bsdbox list
+           bsdhop list
                show the systems
-           bsdbox set-default <name>
+           bsdhop set-default <name>
                choose the default system
-           bsdbox stop <name>
+           bsdhop stop <name>
                stop the programs of this system
-           bsdbox remove [--yes] <name>
+           bsdhop remove [--yes] <name>
                delete this system with all its files
 
     The machine that runs the systems. It starts when a command needs it:
-           bsdbox start [option ...] [<disk-image.raw>]
+           bsdhop start [option ...] [<disk-image.raw>]
                start it in the background; without an image, as the last time
                --share <directory>
                           show a macOS directory in FreeBSD as /mnt/mac
@@ -59,13 +59,13 @@ let usage = """
                           pass connections from a port on macOS to a port in
                           FreeBSD; can be repeated
                --console  stay in this terminal window and show the console
-           bsdbox status
+           bsdhop status
                show whether the machine is running
-           bsdbox stop
+           bsdhop stop
                shut it down
-           bsdbox --system [<command> [argument ...]]
+           bsdhop --system [<command> [argument ...]]
                open a shell or run a command in the machine itself, for repairs
-           bsdbox --ping <disk-image.raw>
+           bsdhop --ping <disk-image.raw>
                check that the agent answers
     """
 
@@ -130,7 +130,7 @@ case "start":
             forwardedPorts = last.forward.compactMap(PortPair.init)
         }
     } else {
-        log("name the disk image: bsdbox start <disk-image.raw>")
+        log("name the disk image: bsdhop start <disk-image.raw>")
         exit(2)
     }
     if inBackground {
@@ -179,7 +179,7 @@ default:
 }
 let image = URL(fileURLWithPath: imagePath!)
 
-/// What `bsdbox start` was asked for, with full paths.
+/// What `bsdhop start` was asked for, with full paths.
 @MainActor
 func currentSettings() -> Settings {
     Settings(
@@ -215,7 +215,7 @@ if !pingOnly {
     do {
         server = try CommandServer(agent: agent)
     } catch let error as POSIXError where error.code == .EWOULDBLOCK {
-        log("a machine is already running; see: bsdbox status")
+        log("a machine is already running; see: bsdhop status")
         exit(1)
     } catch {
         log("cannot open the socket for commands: \(error)")
@@ -296,10 +296,10 @@ func start() async {
         log("the agent does not answer, so commands will not work; see README.md")
         if inBackground { log("the machine is still running; its console is in \(Background.logFile)") }
     } else if withConsole {
-        log("ready for commands from another terminal window, for example: bsdbox ls /")
+        log("ready for commands from another terminal window, for example: bsdhop ls /")
     } else {
-        log("ready for commands, for example: bsdbox ls /")
-        log("the machine runs in the background; to shut it down: bsdbox stop")
+        log("ready for commands, for example: bsdhop ls /")
+        log("the machine runs in the background; to shut it down: bsdhop stop")
     }
     if isReady {
         do {
@@ -311,7 +311,7 @@ func start() async {
     Background.endReporting(isReady: isReady)
 }
 
-/// The answer to `bsdbox status`.
+/// The answer to `bsdhop status`.
 @MainActor
 func describeMachine() -> String {
     let state = isShuttingDown ? "shutting down" : agent.isReady ? "ready for commands" : "starting"
@@ -345,7 +345,7 @@ input.setEventHandler {
 let startTime = Date()
 server?.describe = { describeMachine() }
 server?.shutDown = { shutDownMachine() }
-// Releases the drive that bsdbox was started from.
+// Releases the drive that bsdhop was started from.
 if inBackground { chdir("/") }
 
 // SIGTERM comes from kill, and SIGHUP when the terminal window is closed. The

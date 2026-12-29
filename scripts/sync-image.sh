@@ -5,7 +5,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 image=${1:?usage: sync-image.sh <disk-image.raw>}
-agent=$root/agent/target/aarch64-unknown-freebsd/release/bsdbox-agent
+agent=$root/agent/target/aarch64-unknown-freebsd/release/bsdhop-agent
 
 if lsof -- "$image" >/dev/null 2>&1; then
     echo "sync-image.sh: $image is in use; shut the machine down first" >&2
@@ -19,15 +19,15 @@ efi=$(echo "$parts" | awk '$2 == "EFI" { print $1 }')
 diskutil mount "$efi" >/dev/null
 mount=$(diskutil info "$efi" | sed -n 's/^ *Mount Point: *//p')
 
-mkdir -p "$mount/bsdbox"
-cp -X "$root"/guest/*.sh "$root"/guest/*.rc "$mount/bsdbox/"
+mkdir -p "$mount/bsdhop"
+cp -X "$root"/guest/*.sh "$root"/guest/*.rc "$mount/bsdhop/"
 if [ -f "$agent" ]; then
-    cp -X "$agent" "$mount/bsdbox/"
+    cp -X "$agent" "$mount/bsdhop/"
     echo "copied the agent"
 fi
-if [ -f "$mount/bsdbox/sysroot.tgz" ]; then
+if [ -f "$mount/bsdhop/sysroot.tgz" ]; then
     mkdir -p "$root/sysroot"
-    tar -xzf "$mount/bsdbox/sysroot.tgz" -C "$root/sysroot"
-    rm "$mount/bsdbox/sysroot.tgz"
+    tar -xzf "$mount/bsdhop/sysroot.tgz" -C "$root/sysroot"
+    rm "$mount/bsdhop/sysroot.tgz"
     echo "unpacked the sysroot"
 fi

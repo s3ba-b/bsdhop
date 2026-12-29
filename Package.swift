@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "bsdbox",
+    name: "bsdhop",
     platforms: [.macOS(.v13)],
     targets: [
         .executableTarget(
-            name: "bsdbox",
+            name: "bsdhop",
             linkerSettings: [.linkedFramework("Virtualization")]
         )
     ]

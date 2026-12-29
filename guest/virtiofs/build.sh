@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs in FreeBSD. Called by scripts/build-virtiofs.sh on macOS.
 set -eu
-source=/var/tmp/bsdbox-src
-target=/usr/local/lib/bsdbox
+source=/var/tmp/bsdhop-src
+target=/usr/local/lib/bsdhop
 trap 'rm -rf "$source"' EXIT
 
 # The modules have to use the same options as the kernel.

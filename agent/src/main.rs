@@ -1,4 +1,4 @@
-//! The bsdbox agent. It runs in FreeBSD and answers the macOS host over the
+//! The bsdhop agent. It runs in FreeBSD and answers the macOS host over the
 //! second virtio serial port.
 //!
 //! It runs commands and opens connections for the host. The protocol is described in docs/protocol.md.
@@ -23,7 +23,7 @@ const SPEED: libc::speed_t = 115_200;
 ///
 /// If the port is a console, the bytes CR ~ Ctrl-B, CR ~ Ctrl-P and CR ~ Ctrl-R
 /// in the input stop, crash or restart the whole system, and any file sent to a
-/// command may contain them. `bsdbox start` does not make this port a console,
+/// command may contain them. `bsdhop start` does not make this port a console,
 /// so this is only a second line of defence.
 #[cfg(target_os = "freebsd")]
 fn disable_debugger_shortcuts() -> io::Result<()> {
@@ -97,8 +97,8 @@ fn main() -> ExitCode {
         session::serve(port, output, shut_down)
     });
     match result {
-        Ok(()) => eprintln!("bsdbox-agent: {PORT} was closed"),
-        Err(error) => eprintln!("bsdbox-agent: {PORT}: {error}"),
+        Ok(()) => eprintln!("bsdhop-agent: {PORT} was closed"),
+        Err(error) => eprintln!("bsdhop-agent: {PORT}: {error}"),
     }
     // daemon(8) starts the agent again.
     ExitCode::FAILURE

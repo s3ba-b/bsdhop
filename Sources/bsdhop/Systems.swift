@@ -1,9 +1,9 @@
 import Foundation
 
 /// Separate FreeBSD systems, each in a jail. The work is done in FreeBSD by
-/// guest/bsdbox-system.sh.
+/// guest/bsdhop-system.sh.
 enum Systems {
-    private static let program = "/usr/local/libexec/bsdbox-system"
+    private static let program = "/usr/local/libexec/bsdhop-system"
 
     /// Stands for the default system in the arguments of the program.
     static let defaultName = "@default"
@@ -34,14 +34,14 @@ enum Systems {
         }
         // The archive becomes the input of the command in FreeBSD.
         dup2(archive, STDIN_FILENO)
-        FileHandle.standardError.write(Data("bsdbox: importing; this takes up to a minute\n".utf8))
+        FileHandle.standardError.write(Data("bsdhop: importing; this takes up to a minute\n".utf8))
         call(["import", name])
     }
 
     static func remove(_ name: String, isConfirmed: Bool) -> Never {
         if !isConfirmed {
             guard isatty(STDIN_FILENO) == 1 else {
-                fail("to delete \(name) without a question, use: bsdbox remove --yes \(name)")
+                fail("to delete \(name) without a question, use: bsdhop remove --yes \(name)")
             }
             print("This deletes the system \(name) with all its files. Type its name to confirm: ", terminator: "")
             fflush(stdout)
@@ -51,7 +51,7 @@ enum Systems {
     }
 
     private static func fail(_ message: String) -> Never {
-        FileHandle.standardError.write(Data("bsdbox: \(message)\n".utf8))
+        FileHandle.standardError.write(Data("bsdhop: \(message)\n".utf8))
         exit(1)
     }
 }

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Test the directory shared with FreeBSD. Start the machine first:
-# bin/bsdbox start --share <directory> images/freebsd.raw
+# bin/bsdhop start --share <directory> images/freebsd.raw
 # The tests work in a new subdirectory and remove it at the end.
 root=$(cd "$(dirname "$0")/.." && pwd)
-b=$root/bin/bsdbox
+b=$root/bin/bsdhop
 share=${1:?usage: test-share.sh <shared directory>}
-mac=$(mktemp -d "$share/bsdbox-test.XXXXXX") || exit 1
+mac=$(mktemp -d "$share/bsdhop-test.XXXXXX") || exit 1
 trap 'rm -rf "$mac"' EXIT
 bsd=/mnt/mac/$(basename "$mac")
 failed=0
