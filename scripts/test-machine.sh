@@ -94,5 +94,33 @@ check "no backup is left" "" "$(ls "$work" | grep before-grow)"
 grep -v 'SUMMARY BLK COUNT(S) WRONG IN SUPERBLK' "$work/fsck" >"$work/errors"
 check "the file system has no errors" "Phase 5 exit 0 0" \
     "$(grep -o 'Phase 5' "$work/fsck") $(tail -1 "$work/fsck") $(grep -cE 'INCORRECT|BAD|UNREF|CORRUPT|WRONG' "$work/errors")"
+"$b" snapshot create running 2>/dev/null
+check "no snapshot of a running machine" 1 $?
+"$b" --system sh -c 'echo before >/root/state' </dev/null
 "$b" stop
+"$b" snapshot create first >/dev/null
+check "snapshot" "0 first" "$? $("$b" snapshot list | awk '{print $1}')"
+"$b" snapshot create first 2>/dev/null
+check "a snapshot is not replaced" 1 $?
+"$b" snapshot create ../first 2>/dev/null
+check "wrong name of a snapshot" 1 $?
+"$b" --system sh -c 'echo after >/root/state' </dev/null 2>/dev/null
+"$b" snapshot restore --yes first 2>/dev/null
+check "a running machine is not replaced" "1 after" "$? $("$b" --system cat /root/state </dev/null)"
+"$b" stop
+"$b" snapshot create second >/dev/null
+"$b" snapshot restore first </dev/null 2>/dev/null
+check "restoring asks first" 1 $?
+"$b" snapshot restore --yes missing 2>/dev/null
+check "unknown snapshot" 1 $?
+"$b" snapshot restore --yes first >/dev/null
+check "going back" "0 before" "$? $("$b" --system cat /root/state </dev/null 2>/dev/null)"
+"$b" stop
+"$b" snapshot restore --yes second >/dev/null
+check "going forward again" after "$("$b" --system cat /root/state </dev/null 2>/dev/null)"
+"$b" stop
+"$b" snapshot remove --yes first >/dev/null
+check "removing a snapshot" second "$("$b" snapshot list | awk '{print $1}')"
+"$b" snapshot remove --yes second >/dev/null
+check "no files are left" "" "$(ls "$work" | grep -E 'snapshots|restored')"
 exit $failed

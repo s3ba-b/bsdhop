@@ -178,7 +178,7 @@ Priority 2, convenience:
 | 17 | DONE. Changing ports without a restart, then finding them automatically | WSL 2 | M |
 | 18 | DONE. Several shared directories | both | M |
 | 19 | DONE. A setup script for `import` | Multipass | S |
-| 20 | A snapshot of the whole machine | Multipass | M |
+| 20 | DONE. A snapshot of the whole machine | Multipass | M |
 | 21 | Copying files without `--share` | Multipass | S |
 
 Priority 3, on request:
@@ -567,6 +567,17 @@ All steps were done on 2026-12-29.
 4. Test with `scripts/test-systems.sh`
 
 Multipass uses cloud-init for this, a format for descriptions of a system. A script was chosen because it needs no new format and no program in FreeBSD.
+
+## Stage 20 in steps
+
+All steps were done on 2026-12-29.
+
+1. Add `bsdhop snapshot create`, `list`, `restore` and `remove`. A snapshot is a clone (`clonefile`) of the disk image and of its EFI settings, in a directory next to the image
+2. Work only while the machine is stopped, because a running FreeBSD keeps a part of its files in memory
+3. Ask before `restore` and `remove`. `restore` prepares the old disk first and replaces the present one in the last step, so an interruption leaves one of them complete
+4. Test with `scripts/test-machine.sh`
+
+`VZVirtualMachine.saveMachineStateTo` can also save the memory of a running machine. It was not used: it needs macOS 14, and the saved memory works only with the same configuration of the machine.
 
 ## Building and signing
 

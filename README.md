@@ -73,7 +73,7 @@ Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command g
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `forward`, `import`, `export`, `clone`, `grow`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`start`, `status`, `stop`, `forward`, `import`, `export`, `clone`, `grow`, `snapshot`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Processors and memory
 
@@ -96,7 +96,23 @@ bin/bsdhop grow 20G
 
 The file takes space on the Mac only when FreeBSD writes to it. The disk cannot be made smaller again. During the change, bsdhop keeps a copy of the old disk next to the image, and deletes it when everything has worked. It also starts the machine.
 
-To test both, run `scripts/test-machine.sh images/freebsd.raw` while no machine is running. It uses a temporary copy of the image.
+## Snapshots
+
+A snapshot is a copy of the whole machine with all its systems. Make one before a risky change, and go back to it if something breaks:
+
+```sh
+bin/bsdhop stop
+bin/bsdhop snapshot create before-upgrade
+bin/bsdhop snapshot list
+bin/bsdhop snapshot restore before-upgrade
+bin/bsdhop snapshot remove before-upgrade
+```
+
+A snapshot takes a moment, and takes space on the Mac only for what changes later. It works on drives with APFS, the usual file system of macOS. Shared directories are not a part of it. `restore` replaces the present state, so make another snapshot first if you want to keep it.
+
+A snapshot is on the same drive as the machine, so it does not protect against a damaged drive. For that, use `export`, and keep the file somewhere else.
+
+To test the last three sections, run `scripts/test-machine.sh images/freebsd.raw` while no machine is running. It uses a temporary copy of the image.
 
 ## Sharing a directory
 

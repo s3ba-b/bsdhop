@@ -85,6 +85,12 @@ let usage = """
                shut it down
            bsdhop grow <size>
                make its disk larger, for example to 20G; stop the machine first
+           bsdhop snapshot create <name>
+           bsdhop snapshot list
+           bsdhop snapshot restore [--yes] <name>
+           bsdhop snapshot remove [--yes] <name>
+               save the whole machine with all its systems, and go back to it;
+               stop the machine first
            bsdhop --system [<command> [argument ...]]
                open a shell or run a command in the machine itself, for repairs
            bsdhop --ping <disk-image.raw>
@@ -230,6 +236,8 @@ case "grow" where arguments.count == 2:
         exit(2)
     }
     DiskImage.grow(to: size)
+case "snapshot":
+    Snapshots.run(Array(arguments.dropFirst()))
 case "clone" where arguments.count == 3:
     Systems.call(["clone", arguments[1], arguments[2]])
 case "list" where arguments.count == 1:
