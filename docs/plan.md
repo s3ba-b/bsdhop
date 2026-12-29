@@ -163,7 +163,7 @@ Priority 1, daily work and data:
 | --- | --- | --- | --- | --- |
 | 10 | Choosing the number of processors and the memory | both | S | DONE. They were fixed at 2 processors and 2 GB |
 | 11 | Exporting and cloning a system | both | S | DONE. There was no command that makes a copy |
-| 12 | A larger disk | both | M | A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
+| 12 | A larger disk | both | M | DONE. A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
 | 16 | Installation with one command | both | L | Now it takes 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
 | 13 | A terminal for single commands, such as `bsdhop vi file` | both | S | The protocol already allows it |
 | 14 | Commands run in the current macOS directory, if it is shared | WSL 2 | M | A command does not know the current directory |
@@ -445,6 +445,20 @@ All steps were done on 2026-12-29.
 `tar --zstd` was not used, because it adds zeros to the end of its standard output (libarchive 3.8.11). FreeBSD could then not read the last 6 files of the archive. The test that imports an exported system found this.
 
 The first export after the machine starts took 105 s on an external drive, and 3 s when the files were already in the memory of FreeBSD.
+
+## Stage 12 in steps
+
+All steps were done on 2026-12-29.
+
+1. Add `bsdhop grow <size>`. It works only while the machine is stopped, and nobody can start the machine while the file changes
+2. Make a copy of the image first (`clonefile`). On APFS this takes no time. It is deleted after success
+3. Make the file larger, start the machine, and let FreeBSD change the partition (gpart) and the file system (growfs). The root partition is the last one on the disk, so nothing has to be moved
+4. Allow the same size again, so that an interrupted change can be finished
+5. Test with `scripts/test-machine.sh <disk-image.raw>`. It also checks the whole file system with fsck
+
+The change from 6 GB to 20 GB took 24 s, including the start of the machine. The disk cannot be made smaller, because UFS does not support that.
+
+After the change, fsck reports `SUMMARY BLK COUNT(S) WRONG IN SUPERBLK`, and nothing else. growfs left two counters of free space slightly wrong: 1 fragment (4 kB) and 3 files in the test. They are used for the numbers in `df`; files are not affected.
 
 ## Building and signing
 

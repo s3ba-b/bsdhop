@@ -72,6 +72,8 @@ let usage = """
                show whether the machine is running
            bsdhop stop
                shut it down
+           bsdhop grow <size>
+               make its disk larger, for example to 20G; stop the machine first
            bsdhop --system [<command> [argument ...]]
                open a shell or run a command in the machine itself, for repairs
            bsdhop --ping <disk-image.raw>
@@ -178,6 +180,12 @@ case "import" where arguments.count == 3:
     Systems.importArchive(arguments[2], name: arguments[1])
 case "export" where arguments.count == 3:
     Systems.export(arguments[1], to: arguments[2])
+case "grow" where arguments.count == 2:
+    guard let size = ByteSize(arguments[1]) else {
+        log("grow needs a size, such as 20G")
+        exit(2)
+    }
+    DiskImage.grow(to: size)
 case "clone" where arguments.count == 3:
     Systems.call(["clone", arguments[1], arguments[2]])
 case "-d" where arguments.count == 2:
@@ -194,7 +202,7 @@ case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "import", "export", "clone", "list", "set-default", "stop", "status", "remove":
+case "import", "export", "clone", "grow", "list", "set-default", "stop", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()

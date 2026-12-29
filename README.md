@@ -134,7 +134,7 @@ Input, output, error output, Ctrl-C and the exit code work as for a local comman
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`start`, `status`, `stop`, `import`, `export`, `clone`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`start`, `status`, `stop`, `import`, `export`, `clone`, `grow`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Processors and memory
 
@@ -146,7 +146,18 @@ bin/bsdhop start --cpus 4 --memory 4G images/freebsd.raw
 
 `bsdhop start` without any option uses the values from the last time. With an option, all options that you leave out go back to their defaults. The least memory is 512 MB.
 
-To test this, run `scripts/test-machine.sh images/freebsd.raw` while no machine is running. It uses a temporary copy of the image.
+## A larger disk
+
+A new disk image has about 2 GB of free space. To make it larger, stop the machine and name the new size of the whole disk:
+
+```sh
+bin/bsdhop stop
+bin/bsdhop grow 20G
+```
+
+The file takes space on the Mac only when FreeBSD writes to it. The disk cannot be made smaller again. During the change, bsdhop keeps a copy of the old disk next to the image, and deletes it when everything has worked. It also starts the machine.
+
+To test both, run `scripts/test-machine.sh images/freebsd.raw` while no machine is running. It uses a temporary copy of the image.
 
 ## Sharing a directory
 
@@ -211,7 +222,7 @@ bin/bsdhop remove web
 - The directory from `--share` is `/mnt/mac` in every system. `--forward` works too, because the network is shared. Two systems cannot use the same port.
 - `export` and `clone` copy a system, so stop it first. `import` accepts an exported file, also on another Mac. Keep it private: it holds everything from the system, including passwords and keys.
 - `remove` deletes all files of the system, but not those in `/mnt/mac`.
-- FreeBSD 15.2 takes about 700 MB. A new disk image has about 2.1 GB of free space.
+- FreeBSD 15.2 takes about 700 MB. A new disk image has about 2.1 GB of free space, see "A larger disk".
 - Do not treat a system as a safe place for programs you do not trust: they can change the shared directory and use the network.
 
 To test this, start the machine with `--share <directory>` and run `scripts/test-systems.sh <directory> base.txz`. To test the shell, run `scripts/test-session.sh <name of a system>`; at the end, it shuts the machine down. To test the default system and the automatic start, run `scripts/test-default.sh images/freebsd.raw <name of a system>` while no machine is running.

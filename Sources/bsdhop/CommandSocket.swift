@@ -23,14 +23,20 @@ enum CommandSocket {
         guard chmod(directory.path, 0o700) == 0 else { throw currentError() }
     }
 
-    /// Creates the socket. Fails with EWOULDBLOCK if another machine is running.
-    static func listen() throws -> Int32 {
+    /// Makes sure that no machine starts until the descriptor is closed. Fails
+    /// with EWOULDBLOCK if one is running.
+    static func lock() throws -> Int32 {
         try createDirectory()
-        // The lock lasts as long as this process, so two machines cannot start
-        // at the same moment. The descriptor stays open on purpose.
         let lock = open(
             directory.appendingPathComponent("bsdhop.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw currentError() }
+        return lock
+    }
+
+    /// Creates the socket. Fails with EWOULDBLOCK if another machine is running.
+    static func listen() throws -> Int32 {
+        // The lock lasts as long as this process. The descriptor stays open on purpose.
+        _ = try lock()
         unlink(path)
         guard let descriptor = withSocket({ Darwin.bind($0, $1, $2) }) else { throw currentError() }
         guard Darwin.listen(descriptor, 16) == 0 else { throw currentError() }

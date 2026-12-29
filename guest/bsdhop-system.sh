@@ -87,6 +87,24 @@ create() { # name, command that fills the directory $new
     [ -n "$(default_name)" ] || { set_default "$1" && echo "$1 is now the default system"; }
 }
 
+# Makes the root file system fill the disk. Can be repeated after an interruption.
+grow() {
+    partition=$(gpart show -l vtbd0 | awk '$4 == "rootfs" {print $3}')
+    [ -n "$partition" ] || fail "the disk has no partition named rootfs"
+    # The copy of the partition table has to move to the new end of the disk.
+    gpart recover vtbd0 >/dev/null && gpart resize -i "$partition" vtbd0 >/dev/null ||
+        fail "cannot change the partition"
+    # growfs also fails if there is nothing left to do.
+    if ! output=$(growfs -y /dev/gpt/rootfs 2>&1); then
+        case $output in
+        *"not enough new space"* | *"is equal to the current"*) ;;
+        *) fail "cannot change the file system: $output" ;;
+        esac
+    fi
+    sync
+    df -h / | awk 'NR == 2 {print "the disk of the machine has " $2 "B, and " $4 "B are free"}'
+}
+
 unpack() {
     # macOS adds attributes to archives that FreeBSD cannot store. The option
     # has to come after -p, which turns them on.
@@ -202,6 +220,8 @@ remove)
         rm "$default_file"
         echo "it was the default system; choose another one with: bsdhop set-default <name>"
     fi ;;
+grow)
+    grow ;;
 locked-start)
     start "$2" ;;
 locked-stop)
