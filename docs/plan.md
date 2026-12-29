@@ -2,7 +2,7 @@
 
 **Note date:** 2026-12-29
 
-**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); stages 1–6 are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, and the machine keeps running after the terminal is closed; stage 7 is next
+**Status:** variant of the Linux plan; facts about FreeBSD were checked in sources on 2026-12-29 (how much of each source was read is stated in the Sources section); all 7 stages are done: FreeBSD boots on this Mac, `bsdbox ls /` lists its directories, a macOS directory is visible in it under /mnt/mac, `curl localhost:8080` on macOS reaches a server in FreeBSD, the machine keeps running after the terminal is closed, and `bsdbox import` creates separate FreeBSD systems in it
 
 ## Goal
 
@@ -234,7 +234,7 @@ All steps were done on 2026-12-29.
 1. Measure both ways of reaching a server in FreeBSD (table below) and choose
 2. Add TCP connections to the protocol and the agent: [protocol.md](protocol.md), section Connections
 3. Add `bsdbox start --forward <port>[:<port>]`, which listens on 127.0.0.1 and ::1 in macOS
-4. Test with `scripts/test-forward.sh`: 12 checks, all passed in the last 5 runs. They include 50 MB in each direction, 30 connections at once, a client that stalls or leaves, and a port without a server
+4. Test with `scripts/test-forward.sh`: 12 checks (13 since stage 7), all passed in the last 5 runs. They include 50 MB in each direction, 30 connections at once, a client that stalls or leaves, and a port without a server
 
 | Measured with 200 MB, 3 runs | Through the agent | TCP to the machine's address |
 | --- | --- | --- |
@@ -246,6 +246,7 @@ Problems found on the way:
 | Problem | Cause | Solution |
 | --- | --- | --- |
 | A server did not notice that its client had left in the middle of a download | The agent waited for permission to send more, and a normal close does not reach a server that waits for buffer space | The agent stops waiting and resets the connection |
+| A client was not told when the server finished first, and waited. Found and fixed in stage 7 | The end was sent through a DispatchIO barrier, which also waits for the pending read | The forwarder counts its waiting writes and ends the output after the last one |
 | Data of commands was sometimes changed without any error, mostly in the first minute after boot. This problem existed since stage 3 | macOS marked the agent's port as a console, so the kernel wrote its messages into the middle of the data | The port is now an ordinary one (`isConsole = false`). `scripts/test-commands.sh` checks this while the kernel prints messages: 2 of 2 runs failed before the change, 4 of 4 passed after it |
 
 Limits of this stage:
@@ -277,6 +278,38 @@ Limits of this stage:
 - What happens when macOS itself shuts down or the user logs out was not tested. Run `bsdbox stop` first.
 - The machine does not start by itself.
 - `machine.log` starts empty at each start in the background, and has no size limit.
+
+## Stage 7 in steps
+
+All steps were done on 2026-12-29.
+
+1. Run two versions in a jail:
+
+   | | 15.2-RELEASE | 16.0-CURRENT |
+   | --- | --- | --- |
+   | Source | `base.txz`, 156,053,132 bytes | no `base.txz`; 50 packages from the FreeBSD-base repository (set minimal-jail) |
+   | Size after unpacking | 699 MB | 164 MB |
+   | Works in a jail | yes | yes |
+   | Version stays the same | yes | no: the packages move on and become newer than the kernel of the machine |
+
+2. Write `guest/bsdbox-system.sh`, which creates, starts, stops and deletes systems in FreeBSD, and the commands `import`, `-d`, `list`, `stop <name>` and `remove`
+3. Add a service that stops the systems before the shared directory is unmounted
+4. Test with `scripts/test-systems.sh`: 24 checks
+
+The first command in a stopped system took 0.4 s, and the next one 0.02 s. Importing took 30–64 s.
+
+Problems found on the way:
+
+| Problem | Cause | Solution |
+| --- | --- | --- |
+| FreeBSD had no DNS server | `/etc/resolv.conf` was empty after a machine was stopped by force in stage 1. FreeBSD does not overwrite a file that it did not write | `resolvconf -u` in FreeBSD, once |
+| Archives packed on macOS were refused | They contain attributes that FreeBSD cannot store | The attributes are skipped |
+
+Limits of this stage:
+
+- The systems share the network of the machine, so two servers cannot use the same port.
+- Full-screen programs do not work, as in stage 3.
+- The disk image has room for two systems of this size, with about 0.7 GB left.
 
 ## Building and signing
 
@@ -315,7 +348,6 @@ Tested on this Mac:
 
 ## To be verified
 
-- How much space the jail from stage 7 will take. The base.txz file for 15.2 alone is 156 MB before extraction.
 
 ## Licenses
 

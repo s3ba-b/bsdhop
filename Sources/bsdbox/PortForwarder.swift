@@ -113,6 +113,8 @@ private final class ForwardedConnection: AgentStream {
     private var credit = Frame.window
     private var isReading = false
     private var inputEnded = false
+    private var waitingWrites = 0
+    private var outputEnded = false
     private var onFailure: (@MainActor (String) -> Void)?
 
     init(descriptor: Int32, agent: AgentClient) {
@@ -142,8 +144,8 @@ private final class ForwardedConnection: AgentStream {
         switch frame.kind {
         case .stdout where frame.payload.isEmpty:
             // The server sends nothing more. The client may still send.
-            // The barrier runs on a queue of DispatchIO, not on the main one.
-            channel.barrier { @Sendable [descriptor] in shutdown(descriptor, SHUT_WR) }
+            outputEnded = true
+            endOutput()
         case .stdout:
             write(frame.payload)
         case .credit:
@@ -189,12 +191,22 @@ private final class ForwardedConnection: AgentStream {
         }
     }
 
+    /// Tells the client that the server has finished, after the last write. A
+    /// barrier of DispatchIO would also wait until the client sends something.
+    private func endOutput() {
+        guard outputEnded, waitingWrites == 0 else { return }
+        shutdown(descriptor, SHUT_WR)
+    }
+
     private func write(_ bytes: [UInt8]) {
+        waitingWrites += 1
         let data = bytes.withUnsafeBytes { DispatchData(bytes: $0) }
         channel.write(offset: 0, data: data, queue: .main) { [self] done, _, error in
             MainActor.assumeIsolated {
                 guard done else { return }
+                waitingWrites -= 1
                 if error == 0 {
+                    endOutput()
                     agent.send(.credit(bytes.count, id: id))
                 } else {
                     cancel()

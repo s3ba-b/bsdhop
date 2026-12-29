@@ -83,6 +83,15 @@ try:
     good = hashlib.sha256(exchange(DOWNLOAD, b"")).hexdigest() == want
     check("download 50 MB", good, f"{SIZE / 1e6 / (time.time() - start):.0f} MB/s")
 
+    # The client says nothing, so only the server can end the connection.
+    with connect(DOWNLOAD) as connection:
+        connection.settimeout(5)
+        try:
+            good = hashlib.sha256(read_all(connection)).hexdigest() == want
+        except TimeoutError:
+            good = False
+    check("client is told that the server has finished", good)
+
     data = os.urandom(SIZE)
     start = time.time()
     good = exchange(HASH, data).decode().strip() == hashlib.sha256(data).hexdigest()

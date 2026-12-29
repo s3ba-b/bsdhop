@@ -1,0 +1,20 @@
+#!/bin/sh
+
+# PROVIDE: bsdbox_systems
+# REQUIRE: bsdbox_share
+# BEFORE: bsdbox_agent
+# KEYWORD: shutdown
+
+# Stops the separate systems before the shared directory is unmounted. They
+# start with their first command, not at boot.
+
+. /etc/rc.subr
+
+name=bsdbox_systems
+rcvar=bsdbox_systems_enable
+start_cmd=:
+stop_cmd="/usr/local/libexec/bsdbox-system stop-all"
+load_rc_config $name
+: ${bsdbox_systems_enable:=NO}
+
+run_rc_command "$1"

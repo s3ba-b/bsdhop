@@ -41,6 +41,19 @@ let usage = """
                show whether the machine is running
            bsdbox stop
                shut FreeBSD down
+
+    Separate FreeBSD systems in the machine:
+           bsdbox import <name> <base.txz>
+               create a system from an archive
+           bsdbox -d <name> <command> [argument ...]
+               run a command in this system
+           bsdbox list
+               show the systems
+           bsdbox stop <name>
+               stop the programs of this system
+           bsdbox remove [--yes] <name>
+               delete this system with all its files
+
            bsdbox [--] <command> [argument ...]
                run a command in the started FreeBSD
            bsdbox --ping <disk-image.raw>
@@ -104,6 +117,20 @@ case "status" where arguments.count == 1:
     CommandClient.ask(.status)
 case "stop" where arguments.count == 1:
     CommandClient.ask(.shutdown)
+case "import" where arguments.count == 3:
+    Systems.importArchive(arguments[2], name: arguments[1])
+case "-d" where arguments.count > 2:
+    Systems.call(["run"] + arguments.dropFirst())
+case "list" where arguments.count == 1:
+    Systems.call(["list"])
+case "stop" where arguments.count == 2:
+    Systems.call(["stop", arguments[1]])
+case "remove" where arguments.count == 2:
+    Systems.remove(arguments[1], isConfirmed: false)
+case "remove" where arguments.count == 3 && arguments[1] == "--yes":
+    Systems.remove(arguments[2], isConfirmed: true)
+case "import", "list", "stop", "status", "remove":
+    failWithUsage()
 case "--ping":
     pingOnly = true
 case "--" where arguments.count > 1:

@@ -6,7 +6,7 @@ This is a learning project, not a replacement for existing tools.
 
 ## Status
 
-Stages 1 to 6 of 7 are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, it can use a directory from macOS, macOS can reach its servers through localhost, and the machine runs in the background. Installing separate systems (jails) is still missing.
+All 7 planned stages are done: the program boots a FreeBSD 16.0-CURRENT image, commands typed in macOS run in it, it can use a directory from macOS, macOS can reach its servers through localhost, the machine runs in the background, and separate FreeBSD systems (jails) can be installed in it.
 
 The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/plan.md).
 
@@ -55,7 +55,7 @@ Input, output, error output, Ctrl-C and the exit code work as for a local comman
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdbox/machine.log`. To use the console, start the machine with `bin/bsdbox start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`status` and `stop` are commands of bsdbox. To run a FreeBSD command with such a name, write `bsdbox -- <command>`.
+`start`, `status`, `stop`, `import`, `list` and `remove` are commands of bsdbox. To run a FreeBSD command with such a name, write `bsdbox -- <command>`.
 
 ## Installing the agent
 
@@ -114,3 +114,26 @@ curl localhost:8080
 To test forwarding, see the first lines of `scripts/test-forward.sh`.
 
 To test starting and stopping, run `scripts/test-background.sh images/freebsd.raw` while no machine is running.
+
+## Separate systems
+
+One machine can hold several FreeBSD systems, as WSL 2 holds several distributions. Each is a jail: it has its own files, programs and users, and shares the kernel and the network with the machine.
+
+A system is created from a `base.txz` archive. Its FreeBSD version must not be newer than the one in the machine. [FreeBSD 15.2-RELEASE](https://download.freebsd.org/releases/arm64/aarch64/15.2-RELEASE/) works; the `MANIFEST` file there contains the SHA-256 checksum. FreeBSD does not publish `base.txz` for 16.0-CURRENT.
+
+```sh
+bin/bsdbox import web base.txz
+bin/bsdbox -d web freebsd-version
+bin/bsdbox -d web pkg install -y nginx
+bin/bsdbox list
+bin/bsdbox stop web
+bin/bsdbox remove web
+```
+
+- A system starts with its first command, together with the services enabled in its `/etc/rc.conf`, and runs until `stop <name>` or until the machine stops.
+- The directory from `--share` is `/mnt/mac` in every system. `--forward` works too, because the network is shared. Two systems cannot use the same port.
+- `remove` deletes all files of the system, but not those in `/mnt/mac`.
+- FreeBSD 15.2 takes about 700 MB. A new disk image has about 2.1 GB of free space.
+- Do not treat a system as a safe place for programs you do not trust: they can change the shared directory and use the network.
+
+To test this, start the machine with `--share <directory>` and run `scripts/test-systems.sh <directory> base.txz`.
