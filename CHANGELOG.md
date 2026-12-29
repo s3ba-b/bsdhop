@@ -4,8 +4,6 @@ Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](
 
 ## 0.2.0
 
-Not released yet.
-
 ### Added
 
 - Installation with one command, `install.sh`, and `bsdhop setup`, which prepares FreeBSD or updates the files in it.

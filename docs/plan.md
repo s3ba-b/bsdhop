@@ -462,7 +462,7 @@ After the change, fsck reports `SUMMARY BLK COUNT(S) WRONG IN SUPERBLK`, and not
 
 ## Stage 16 in steps
 
-All steps were done on 2026-12-29. The command works for other people after the first release with the archive.
+All steps were done on 2026-12-29. The command works since release 0.2.0.
 
 1. `scripts/package.sh` builds an archive (0.5 MB) with the program, the agent and the virtiofs modules, so the user needs neither Swift nor Rust. It adds the licenses of the compiled code, and stops if a file contains a path from the Mac on which it was built
 2. `install.sh` downloads the archive, checks it, puts it in `~/.local` and starts `bsdhop setup`
