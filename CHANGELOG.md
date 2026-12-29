@@ -2,6 +2,12 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- A choice of processors and memory: `start --cpus` and `start --memory`.
+
 ## 0.1.0
 
 The first version. bsdhop runs FreeBSD systems in a lightweight virtual machine on a Mac with Apple Silicon.

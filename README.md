@@ -119,7 +119,7 @@ bin/bsdhop ls /
 bin/bsdhop sh -c 'ls /etc | wc -l'
 ```
 
-From now on, the machine starts by itself when a command needs it, with the same image, `--share` and `--forward` as the last time. These settings are in `~/Library/Application Support/bsdhop/settings.json`. The machine runs in the background until you stop it:
+From now on, the machine starts by itself when a command needs it, with the same image and options as the last time. These settings are in `~/Library/Application Support/bsdhop/settings.json`. The machine runs in the background until you stop it:
 
 ```sh
 bin/bsdhop status
@@ -135,6 +135,18 @@ Input, output, error output, Ctrl-C and the exit code work as for a local comman
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bin/bsdhop start --console images/freebsd.raw` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
 `start`, `status`, `stop`, `import`, `list`, `set-default` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+
+## Processors and memory
+
+The machine has 2 processors and 2 GB of memory. To change this, name the new values when you start it. bsdhop remembers them:
+
+```sh
+bin/bsdhop start --cpus 4 --memory 4G images/freebsd.raw
+```
+
+`bsdhop start` without any option uses the values from the last time. With an option, all options that you leave out go back to their defaults. The least memory is 512 MB.
+
+To test this, run `scripts/test-machine.sh images/freebsd.raw` while no machine is running. It uses a temporary copy of the image.
 
 ## Sharing a directory
 

@@ -58,6 +58,11 @@ let usage = """
                --forward <port> or <macOS port>:<FreeBSD port>
                           pass connections from a port on macOS to a port in
                           FreeBSD; can be repeated
+               --cpus <number>
+                          processors of the machine; 2 if not given
+               --memory <size>
+                          memory of the machine, such as 4G or 512M; 2G if not
+                          given
                --console  stay in this terminal window and show the console
            bsdhop status
                show whether the machine is running
@@ -77,6 +82,7 @@ func failWithUsage() -> Never {
 var arguments = Array(CommandLine.arguments.dropFirst())
 var share: URL?
 var forwardedPorts: [PortPair] = []
+var resources = Resources()
 var pingOnly = false
 var inBackground = false
 var withConsole = false
@@ -113,6 +119,18 @@ case "start":
                 exit(2)
             }
             forwardedPorts.append(pair)
+        case "--cpus":
+            guard let number = Int(value) else {
+                log("--cpus needs a number, such as 4")
+                exit(2)
+            }
+            resources.cpus = number
+        case "--memory":
+            guard let size = ByteSize(value) else {
+                log("--memory needs a size, such as 4G or 512M")
+                exit(2)
+            }
+            resources.memory = size
         default:
             failWithUsage()
         }
@@ -128,13 +146,20 @@ case "start":
         if isPlain {
             share = last.share.map { URL(fileURLWithPath: $0, isDirectory: true) }
             forwardedPorts = last.forward.compactMap(PortPair.init)
+            resources.cpus = last.cpus ?? resources.cpus
+            resources.memory = last.memory.flatMap(ByteSize.init) ?? resources.memory
         }
     } else {
         log("name the disk image: bsdhop start <disk-image.raw>")
         exit(2)
     }
+    if inBackground { Background.beginReporting() }
+    if let problem = resources.problem {
+        log(problem)
+        exit(2)
+    }
     if inBackground {
-        Background.beginReporting()
+        // Goes on below, as the machine.
     } else if !withConsole {
         let isReady = Background.launch(currentSettings()) {
             FileHandle.standardError.write(Data($0.utf8))
@@ -184,7 +209,8 @@ let image = URL(fileURLWithPath: imagePath!)
 func currentSettings() -> Settings {
     Settings(
         image: URL(fileURLWithPath: imagePath!).path, share: share?.path,
-        forward: forwardedPorts.map(\.text))
+        forward: forwardedPorts.map(\.text), cpus: resources.cpus,
+        memory: resources.memory.description)
 }
 
 /// The exit code to use when FreeBSD shuts down.
@@ -201,6 +227,7 @@ do {
     machine = VZVirtualMachine(configuration: try makeConfiguration(
         image: image,
         share: share,
+        resources: resources,
         console: (keyboard.fileHandleForReading, consoleOutput),
         agent: (agent.machineInput, agent.machineOutput)
     ))
@@ -321,6 +348,8 @@ func describeMachine() -> String {
         "image:    \(image.path)",
         "running:  \(minutes / 60) h \(minutes % 60) min",
         "process:  \(getpid())",
+        "cpus:     \(resources.cpus)",
+        "memory:   \(resources.memory)",
     ]
     if let share { lines.append("share:    \(share.path) is /mnt/mac in FreeBSD") }
     for ports in forwardedPorts {

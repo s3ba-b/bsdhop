@@ -2,9 +2,12 @@ import Foundation
 
 /// The Unix socket between `bsdhop start` and `bsdhop <command>`.
 enum CommandSocket {
-    static let directory = FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("bsdhop")
+    /// The tests set BSDHOP_HOME, so that they do not touch the user's machine.
+    static let directory = ProcessInfo.processInfo.environment["BSDHOP_HOME"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("bsdhop")
     static let path = directory.appendingPathComponent("bsdhop.sock").path
 
     /// Connects to a running `bsdhop start`, or returns nil if there is none.

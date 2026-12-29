@@ -161,7 +161,7 @@ Priority 1, daily work and data:
 
 | # | Stage | Found in | Cost | Why |
 | --- | --- | --- | --- | --- |
-| 10 | Choosing the number of processors and the memory | both | S | They are fixed at 2 processors and 2 GB |
+| 10 | Choosing the number of processors and the memory | both | S | DONE. They were fixed at 2 processors and 2 GB |
 | 11 | Exporting and cloning a system | both | S | There is no command that makes a copy |
 | 12 | A larger disk | both | M | A new image has about 2.1 GB free, and a system takes about 0.7 GB. After stage 11, so that a copy can be made before the partitions change |
 | 16 | Installation with one command | both | L | Now it takes 5 manual steps and a build. Most similar projects install with one command or as a ready application (see "Existing alternatives") |
@@ -422,6 +422,15 @@ Limits of this stage:
 
 - The machine does not stop by itself when it is not used; it runs until `bsdhop stop` (decided 2026-12-29). An automatic stop could end a server that works in the background.
 - `bsdhop list` also starts the machine, because the systems are in the disk image.
+
+## Stage 10 in steps
+
+All steps were done on 2026-12-29.
+
+1. Add `bsdhop start --cpus <number>` and `--memory <size>`. The size needs a unit, because 4 alone could mean anything
+2. Check the values before the start: at most the processors and the memory of the Mac, and at least 512 MB, with which FreeBSD boots and runs a system
+3. Remember both values with the other options, and show them in `bsdhop status`
+4. Test with `scripts/test-machine.sh <disk-image.raw>`. The variable `BSDHOP_HOME` gives a test its own settings, so it does not touch the user's machine
 
 ## Building and signing
 

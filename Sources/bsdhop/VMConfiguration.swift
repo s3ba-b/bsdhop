@@ -1,6 +1,30 @@
 import Foundation
 import Virtualization
 
+/// The number of processors and the amount of memory of the machine.
+struct Resources {
+    var cpus = 2
+    var memory = ByteSize(gigabytes: 2)
+
+    /// Explains what is wrong with the values, or returns nil if they are right.
+    var problem: String? {
+        typealias Limits = VZVirtualMachineConfiguration
+        let processors = Limits.minimumAllowedCPUCount...min(
+            Limits.maximumAllowedCPUCount, ProcessInfo.processInfo.processorCount)
+        guard processors.contains(cpus) else {
+            return "--cpus has to be from \(processors.lowerBound) to \(processors.upperBound) on this Mac"
+        }
+        // FreeBSD needs more than the framework does.
+        let least = ByteSize(bytes: 512 << 20)
+        let most = ByteSize(bytes: min(
+            Limits.maximumAllowedMemorySize, ProcessInfo.processInfo.physicalMemory))
+        guard memory.bytes >= least.bytes, memory.bytes <= most.bytes else {
+            return "--memory has to be from \(least) to \(most) on this Mac"
+        }
+        return nil
+    }
+}
+
 /// Builds the virtual machine that boots a FreeBSD raw disk image through EFI.
 ///
 /// There are no USB devices (keyboard, pointer, storage) on purpose:
@@ -8,13 +32,14 @@ import Virtualization
 func makeConfiguration(
     image: URL,
     share: URL?,
+    resources: Resources,
     console: (input: FileHandle, output: FileHandle),
     agent: (input: FileHandle, output: FileHandle)
 ) throws -> VZVirtualMachineConfiguration {
     let config = VZVirtualMachineConfiguration()
     config.platform = VZGenericPlatformConfiguration()
-    config.cpuCount = 2
-    config.memorySize = 2 * 1024 * 1024 * 1024
+    config.cpuCount = resources.cpus
+    config.memorySize = resources.memory.bytes
 
     // EFI settings are kept in a file next to the disk image.
     let variables = image.appendingPathExtension("efivars")
