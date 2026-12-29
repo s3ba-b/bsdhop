@@ -1,0 +1,26 @@
+# Changelog
+
+Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
+
+## 0.1.0
+
+The first version. bsdhop runs FreeBSD systems in a lightweight virtual machine on a Mac with Apple Silicon.
+
+### Added
+
+- Running FreeBSD commands from the macOS terminal, with input, output, Ctrl-C and exit codes, as for a local command.
+- A shell in FreeBSD, in which full-screen programs and changes of the window size work.
+- Several separate FreeBSD systems (jails) in one machine, with a default system: `import`, `list`, `set-default`, `stop` and `remove`.
+- A machine that runs in the background and starts by itself when a command needs it: `start`, `status` and `stop`.
+- Sharing one macOS directory with FreeBSD: `--share`. The driver is experimental.
+- Forwarding ports from macOS to FreeBSD: `--forward`.
+
+### Known limitations
+
+- There is no ready program to download. You build bsdhop from the source code, in 5 steps.
+- It was tested only on macOS 27, and only with one FreeBSD 16.0-CURRENT snapshot, which is in the releases of this repository.
+- The machine always has 2 processors and 2 GB of memory.
+- A new disk image has about 2.1 GB of free space, and one system takes about 700 MB.
+- Commands run as root. Single commands run without a terminal, so open a shell for programs such as `vi`.
+- Systems share the network. Do not treat a system as a safe place for programs you do not trust.
+- Until version 1.0.0, commands and settings can change between versions.
