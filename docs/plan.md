@@ -161,6 +161,24 @@ The order is recommended, but not every stage needs the previous one. Example: N
 
 Stages 1–9 are done. This map lists what WSL 2 and Canonical Multipass have and bsdhop does not (compared on 2026-12-29). The priority says how often a function is useful and whether it protects data. The cost is an estimate from reading the code: S is a change in one or two places, M touches several files, L is a large stage of its own.
 
+Stages 10–21 are grouped by priority, and stages 22–26 are in "Installation, updates and removal"; all of them are done. The later work is divided into batches. A new batch starts only when the author decides so:
+
+| Batch | What it contains | State |
+| --- | --- | --- |
+| A | Stages 27–29: aliases, access from the local network, stopping an unused machine | DONE |
+| B | Stages 30–31: suspending, more disks | DONE |
+| C | Stage 35: a separate IP address for each system | Planned, after I |
+| D | Starting macOS programs from FreeBSD | On request |
+| E | GPU, steps G1 and G2: OpenGL | DONE |
+| F | GPU, step G3: Vulkan | POSTPONED |
+| G | Windows of FreeBSD programs on the Mac | On request |
+| H | An application with windows | On request |
+| I | Stages 32–34: a choice of the FreeBSD version, and its updates | Planned, first |
+| J | Stages 36–37: `import` from an OCI image, a configuration file | Planned, after C |
+| K | Smaller tasks: the speed of the GPU, Homebrew, builds and tests on GitHub, read-only `--share` | Planned, at any time |
+
+The recommended order is I, C, J.
+
 Priority 1, daily work and data:
 
 | # | Stage | Found in | Cost | Why |
@@ -185,7 +203,7 @@ Priority 2, convenience:
 | 20 | DONE. A snapshot of the whole machine | Multipass | M |
 | 21 | DONE. Copying files without `--share` | Multipass | S |
 
-Chosen from priority 3 on 2026-12-30, in the recommended order. They change mostly the program on macOS. The cost of stage 29 is an estimate made on that day:
+Batch A, chosen from priority 3 on 2026-12-30, in the recommended order. They change mostly the program on macOS. The cost of stage 29 is an estimate made on that day:
 
 | # | Stage | Found in | Cost | What "done" looks like |
 | --- | --- | --- | --- | --- |
@@ -193,14 +211,14 @@ Chosen from priority 3 on 2026-12-30, in the recommended order. They change most
 | 28 | DONE. Access from the local network, off by default | both | M | A chosen port can be opened from another computer. All other ports stay open only to this Mac |
 | 29 | DONE. Stopping an unused machine, off by default | WSL 2 | M | With the option, the machine stops after a chosen time without commands and connections, and the next command starts it again |
 
-Chosen from priority 3 on 2026-12-30:
+Batch B, chosen from priority 3 on 2026-12-30:
 
 | # | Stage | Found in | Cost | What "done" looks like |
 | --- | --- | --- | --- | --- |
 | 30 | DONE. Suspending the machine | Multipass | L | After `bsdhop suspend`, the next command lets a server in FreeBSD go on where it was |
 | 31 | DONE. Attaching more disks | WSL 2 | M | After `bsdhop disk create`, all systems can use the new disk, and it is still there after a restart |
 
-Chosen on 2026-12-31, after a comparison with similar projects (see "Existing alternatives"), in the recommended order. Stages 32–34 are described in "Stages 32–34: a choice of the FreeBSD version". The cost is an estimate:
+Batches I (stages 32–34), C (stage 35) and J (stages 36–37), chosen on 2026-12-31, after a comparison with similar projects (see "Existing alternatives"), in the recommended order. Stages 32–34 are described in "Stages 32–34: a choice of the FreeBSD version". The cost is an estimate:
 
 | # | Stage | Found in | Cost | What "done" looks like |
 | --- | --- | --- | --- | --- |
@@ -211,7 +229,7 @@ Chosen on 2026-12-31, after a comparison with similar projects (see "Existing al
 | 36 | `import` from an OCI image (the format of Docker images) | Kestilo, jailmachine | M | The image `freebsd-runtime:15.2` becomes a system of bsdhop |
 | 37 | A configuration file for a system | jailrun | M | One command creates a system again, with its packages and ports. After stage 35, because the file has to describe the network too |
 
-Smaller tasks from the same comparison. They can be done at any time, also between the stages:
+Batch K, smaller tasks from the same comparison. They can be done at any time, also between the stages:
 
 | Task | Found in | Cost | What "done" looks like |
 | --- | --- | --- | --- |
@@ -222,12 +240,12 @@ Smaller tasks from the same comparison. They can be done at any time, also betwe
 
 Priority 3, on request:
 
-| Function | Found in | Cost |
-| --- | --- | --- |
-| GPU, steps G1–G3 below | WSL 2 | L |
-| Starting macOS programs from FreeBSD. Needs security rules too | WSL 2 | L |
-| Windows of FreeBSD programs on the Mac. Can build on G2 | WSL 2 | L |
-| An application with windows | Multipass | L |
+| Batch | Function | Found in | Cost |
+| --- | --- | --- | --- |
+| E, F | GPU, steps G1–G3 below | WSL 2 | L |
+| D | Starting macOS programs from FreeBSD. Needs security rules too | WSL 2 | L |
+| G | Windows of FreeBSD programs on the Mac. Can build on G2 | WSL 2 | L |
+| H | An application with windows | Multipass | L |
 
 Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, running on Windows or Linux, and an icon or a Terminal profile that opens FreeBSD (decided on 2026-12-31: typing `bsdhop` is enough).
 
