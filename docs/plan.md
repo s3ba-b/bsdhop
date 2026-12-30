@@ -198,6 +198,31 @@ Priority 3, on request:
 
 Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, and running on Windows or Linux.
 
+### Installation, updates and removal
+
+A review of version 0.3.0 on 2026-12-30 found these problems. All were reproduced with the published archive, in a temporary directory:
+
+| # | Problem | Weight |
+| --- | --- | --- |
+| P1 | After an installation with `--directory`, the same command does not update bsdhop: it stops with "there is an image already". The program is new by then, and the files in FreeBSD are old. Without `--directory`, the update works | High |
+| P2 | An interrupted setup with `--directory` advises `bsdhop setup`, which does not know the directory. It downloads 600 MB again, to the default directory, and leaves the unfinished file in the chosen one | High |
+| P3 | `install.sh` replaces the program before it checks whether the machine is running. The files in FreeBSD then stay old until `bsdhop stop` and `bsdhop setup` | Medium |
+| P4 | The README does not say that the disk image and its snapshots stay in the directory from `--directory` after removal. In the test, the image took 4.1 GB. It does not mention the line in `~/.zprofile` either | High |
+| P5 | If the user has removed all systems, an update creates the system `freebsd` again | Low |
+| P6 | `bsdhop help` starts the machine, because it is taken as a FreeBSD command | Low |
+
+The stages, in the recommended order. The cost is an estimate, as above:
+
+| # | Stage | Solves | Cost | What "done" looks like |
+| --- | --- | --- | --- | --- |
+| 22 | Repairing the installation and updates, and describing the whole removal in the README | P1–P5 | S–M | New checks in `scripts/test-install.sh` pass for P1, P2, P3 and P5, and the README names all files that have to be deleted |
+| 23 | `bsdhop help`, a `status` that also describes a stopped machine, and README examples for the installed program | P6 | S | `bsdhop help` prints the usage and does not start the machine. `bsdhop status` shows the version, the image and the space it takes. The examples work without a build |
+| 24 | `bsdhop uninstall` | – | M | It shows what it will delete and asks first. By default it deletes only the program. With `--all`, no file of bsdhop is left, also in the directory from `--directory` |
+| 25 | `bsdhop update` | – | M | One command updates the program and the files in FreeBSD. It asks before it stops the machine, and makes a snapshot before the change |
+| 26 | `bsdhop import <name>` without an archive | – | S | The command downloads FreeBSD 15.2, checks it and creates the system |
+
+Stage 22 comes first, because `bsdhop update` will use the same steps as an update today.
+
 ### Security improvements
 
 A list of things to improve between the stages above. It does not set the order of the stages, and any row can be done at any time. The list grows: after each implementation session, the new code is reviewed, and new rows are added.
