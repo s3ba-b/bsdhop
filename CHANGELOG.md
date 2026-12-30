@@ -2,7 +2,7 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.5.0
 
 ### Added
 
