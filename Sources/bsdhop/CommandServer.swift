@@ -6,6 +6,8 @@ final class CommandServer {
     private let agent: AgentClient
     private let listener: any DispatchSourceRead
     var isShuttingDown = false
+    /// True if nobody asked for the shutdown, so a new command may start the machine again.
+    var isUnused = false
     /// Describes the machine for `bsdhop status`.
     var describe: (@MainActor () -> String)?
     /// Answers `bsdhop forward`.
@@ -98,6 +100,10 @@ private final class CommandConnection: AgentStream {
             self.id = id
             frame.id = id
             agent.send(frame)
+        case .use:
+            // The time starts again, so the command that follows is not too late.
+            agent.markUse()
+            reply(Frame(kind: .use, payload: [server.isUnused ? 0 : 1]))
         case .status:
             reply(Frame(kind: .stdout, payload: Array((server.describe?() ?? "").utf8)))
             reply(Frame(kind: .exit, payload: [0]))

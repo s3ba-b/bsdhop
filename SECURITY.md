@@ -12,6 +12,6 @@ Give the version or commit, the steps to repeat the problem, and what an attacke
 - Commands in a system run as an ordinary user, who can become `root` without a password. This protects against mistakes, not against an attacker.
 - FreeBSD can change and delete everything in the directory given with `--share`.
 - The systems share a kernel, a network and the shared directory. Do not treat them as a safe place for programs you do not trust.
-- Ports opened with `--forward` are reachable only from this Mac.
+- Ports opened with `--forward` are reachable only from this Mac. A port with `lan:` is reachable for everybody in the local network, and the server in FreeBSD sees these connections as local ones, from 127.0.0.1.
 
 Problems in FreeBSD itself should be reported to the [FreeBSD Security Team](https://www.freebsd.org/security/).

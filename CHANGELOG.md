@@ -2,6 +2,18 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Aliases: `bsdhop alias` creates a macOS command that runs a command in FreeBSD. `uninstall` deletes them too.
+- Ports for other computers in the local network: `lan:` before a port in `forward` and `start --forward`. Without it, ports are still open only to this Mac.
+- Stopping an unused machine: `start --stop-after`. It is off without this option.
+
+### Changed
+
+- `alias` is now a command of bsdhop. To run a FreeBSD command with this name, write `bsdhop -- alias`.
+
 ## 0.4.0
 
 ### Added

@@ -14,6 +14,7 @@ struct Frame: Sendable {
         case terminal = 0x09
         case resize = 0x0a
         case forward = 0x0b
+        case use = 0x0c
         case hello = 0x11
         case pong = 0x12
         case stdout = 0x13

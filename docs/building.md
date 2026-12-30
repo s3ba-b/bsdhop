@@ -117,6 +117,8 @@ Most scripts need a prepared image and a system in it, here named `test`. Some o
 | `scripts/test-background.sh images/freebsd.raw` | Starting and stopping | Stopped |
 | `scripts/test-default.sh images/freebsd.raw test` | The default system and the automatic start. The system has to work as root (`bsdhop set-user test root`) and must not be named `freebsd`, like the machine | Stopped |
 | `scripts/test-machine.sh images/freebsd.raw` | Options, a larger disk and snapshots, on a temporary copy of the image | Stopped |
+| `scripts/test-alias.sh images/freebsd.raw test` | Aliases, on a temporary copy of the image | Stopped |
+| `scripts/test-idle.sh images/freebsd.raw` | Stopping an unused machine, on temporary copies of the image. Runs 4 machines at once, with 512 MB each | Stopped |
 | `scripts/test-install.sh`, see "Making a release" | Installing, updating and removing | Does not matter |
 
 ## Making a release

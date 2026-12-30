@@ -69,6 +69,13 @@ let usage = """
            bsdhop remove [--yes] <name>
                delete this system with all its files
 
+    Commands of a system as commands of macOS:
+           bsdhop alias <name> [-d <name>] [-u <user>] [<command> [argument ...]]
+               create the macOS command <name>, which runs this command in
+               FreeBSD; without a command, the one with the same name
+           bsdhop alias [--remove <name>]
+               show the aliases, or delete one
+
     The machine that runs the systems. It starts when a command needs it:
            bsdhop start [option ...] [<disk-image.raw>]
                start it in the background; without an image, as the last time
@@ -78,14 +85,20 @@ let usage = """
                --forward <port> or <macOS port>:<FreeBSD port>
                           pass connections from a port on macOS to a port in
                           FreeBSD; can be repeated. With the word auto, do this
-                          for every server that starts in FreeBSD
+                          for every server that starts in FreeBSD.
+                          lan:<port> also lets in other computers from the
+                          local network
                --cpus <number>
                           processors of the machine; 2 if not given
                --memory <size>
                           memory of the machine, such as 4G or 512M; 2G if not
                           given
+               --stop-after <time>
+                          stop the machine after this time without commands and
+                          connections, such as 30m or 2h; never if not given
                --console  stay in this terminal window and show the console
-           bsdhop forward [[--remove] <port> or <macOS port>:<FreeBSD port> or auto]
+           bsdhop forward [[lan:]<port> or [lan:]<macOS port>:<FreeBSD port> or auto]
+           bsdhop forward --remove <macOS port> or auto
                add or remove a port without a restart, or show the ports
            bsdhop status
                show the version, the disk image and whether the machine is
@@ -118,6 +131,7 @@ var shares = Shares()
 var forwardedPorts: [PortPair] = []
 var findsPorts = false
 var resources = Resources()
+var idleLimit: IdleLimit?
 var pingOnly = false
 var inBackground = false
 var withConsole = false
@@ -151,6 +165,8 @@ case "update" where arguments.count == 1:
     Update.run(isConfirmed: false)
 case "update" where arguments.count == 2 && arguments[1] == "--yes":
     Update.run(isConfirmed: true)
+case "alias":
+    Aliases.run(Array(arguments.dropFirst()))
 case "uninstall":
     Uninstall.run(Array(arguments.dropFirst()))
 case "start":
@@ -178,7 +194,7 @@ case "start":
             findsPorts = true
         case "--forward":
             guard let pair = PortPair(value) else {
-                log("--forward needs a port, such as 8080, or two, such as 8080:80")
+                log("--forward needs a port, such as 8080, or two, such as 8080:80; lan: before them opens it to the local network")
                 exit(2)
             }
             forwardedPorts.append(pair)
@@ -194,6 +210,12 @@ case "start":
                 exit(2)
             }
             resources.memory = size
+        case "--stop-after":
+            guard let limit = IdleLimit(value) else {
+                log("--stop-after needs a time from 1m to 168h, such as 30m or 2h")
+                exit(2)
+            }
+            idleLimit = limit
         default:
             failWithUsage()
         }
@@ -210,6 +232,7 @@ case "start":
             shares = Shares(last.sharedDirectories)
             forwardedPorts = last.forward.compactMap(PortPair.init)
             findsPorts = last.forward.contains(PortManager.automaticWord)
+            idleLimit = last.stopAfter.flatMap(IdleLimit.init)
             resources.cpus = last.cpus ?? resources.cpus
             resources.memory = last.memory.flatMap(ByteSize.init) ?? resources.memory
         }
@@ -304,7 +327,8 @@ func currentSettings() -> Settings {
         forward: ports?.settings
             ?? forwardedPorts.map(\.text) + (findsPorts ? [PortManager.automaticWord] : []),
         cpus: resources.cpus,
-        memory: resources.memory.description)
+        memory: resources.memory.description,
+        stopAfter: idleLimit?.description)
 }
 
 /// The exit code to use when FreeBSD shuts down.
@@ -390,6 +414,20 @@ func shutDownMachine() {
     }
 }
 
+@MainActor
+func stopWhenUnused(for limit: IdleLimit) async {
+    agent.markUse()
+    while !isShuttingDown {
+        let rest = limit.duration - agent.idleTime
+        if rest <= .zero {
+            log("the machine was not used for \(limit); shutting it down")
+            server?.isUnused = true
+            return shutDownMachine()
+        }
+        try? await Task.sleep(for: rest, clock: SuspendingClock())
+    }
+}
+
 /// Boots, waits for the agent's answer, prints it and shuts down.
 @MainActor
 func ping() async {
@@ -438,6 +476,8 @@ func start() async {
         log("the machine runs in the background; to shut it down: bsdhop stop")
     }
     if isReady { saveSettings() }
+    // With --console, somebody works in the window.
+    if isReady, !withConsole, let idleLimit { Task { @MainActor in await stopWhenUnused(for: idleLimit) } }
     Background.endReporting(isReady: isReady)
 }
 
@@ -465,6 +505,7 @@ func describeMachine() -> String {
         "cpus:     \(resources.cpus)",
         "memory:   \(resources.memory)",
     ]
+    if !withConsole, let idleLimit { lines.append("stops:    after \(idleLimit) without use") }
     for line in shares.description { lines.append("share:    \(line)") }
     for line in ports?.description ?? [] { lines.append("forward:  \(line)") }
     if inBackground { lines.append("console:  \(Background.logFile)") }

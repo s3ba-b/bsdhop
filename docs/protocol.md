@@ -22,7 +22,8 @@ The same frames are used in two places: on the serial port between macOS and the
 | 08 | status | from `bsdhop status` to `bsdhop start` | Empty. The answer is `stdout` with text for people, then `exit` |
 | 09 | terminal | to agent | Rows and columns, 2 bytes each, big-endian; then the type of the terminal (`TERM`), the program and its arguments, each followed by a zero byte |
 | 0A | resize | to agent | New number of rows and columns, 2 bytes each, big-endian |
-| 0B | forward | from `bsdhop forward` to `bsdhop start` | Text: `add` or `remove`, a space, and a port, two ports as in `8080:80`, or `auto`. Empty only asks for the list. The answer is like that of `status`, or `failed` |
+| 0B | forward | from `bsdhop forward` to `bsdhop start` | Text: `add` or `remove`, a space, and a port, two ports as in `8080:80`, or `auto`. With `add`, `lan:` before a port opens it to the local network. Empty only asks for the list. The answer is like that of `status`, or `failed` |
+| 0C | use | both, between `bsdhop <command>` and `bsdhop start` | Sent before a command, empty. The answer is 1 byte: 1 if the command can follow, 0 if the machine is stopping because nobody used it. The connection then ends when the machine has stopped |
 | 11 | hello | from agent | Protocol version, 1 byte. Sent when the agent starts |
 | 12 | pong | from agent | Protocol version, 1 byte |
 | 13 | stdout | from agent | Output of the command |

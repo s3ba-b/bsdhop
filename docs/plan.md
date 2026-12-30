@@ -181,19 +181,24 @@ Priority 2, convenience:
 | 20 | DONE. A snapshot of the whole machine | Multipass | M |
 | 21 | DONE. Copying files without `--share` | Multipass | S |
 
+Chosen from priority 3 on 2026-12-30, in the recommended order. They change mostly the program on macOS. The cost of stage 29 is an estimate made on that day:
+
+| # | Stage | Found in | Cost | What "done" looks like |
+| --- | --- | --- | --- | --- |
+| 27 | DONE. Aliases for commands | Multipass | S | After `bsdhop alias nginx`, the command `nginx` on macOS runs nginx in FreeBSD |
+| 28 | DONE. Access from the local network, off by default | both | M | A chosen port can be opened from another computer. All other ports stay open only to this Mac |
+| 29 | DONE. Stopping an unused machine, off by default | WSL 2 | M | With the option, the machine stops after a chosen time without commands and connections, and the next command starts it again |
+
 Priority 3, on request:
 
 | Function | Found in | Cost |
 | --- | --- | --- |
 | GPU, steps G1–G3 below | WSL 2 | L |
-| Stopping an unused machine, as an option that is off by default | WSL 2 | not estimated |
 | Starting macOS programs from FreeBSD. Needs security rules too | WSL 2 | L |
 | A separate IP address for each system | Multipass | L |
-| Access from the local network | both | M |
 | Windows of FreeBSD programs on the Mac. Can build on G2 | WSL 2 | L |
 | Suspending the machine | Multipass | unknown, FreeBSD has to be checked |
 | Attaching more disks | WSL 2 | M |
-| Aliases for commands | Multipass | S |
 | An application with windows | Multipass | L |
 
 Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, and running on Windows or Linux.
@@ -634,6 +639,44 @@ Limits of these stages:
 - A snapshot from `update` contains the machine, not the old program. After going back to it, `bsdhop setup` puts the files of the present program in FreeBSD.
 - `uninstall --all` finds the image that was used last and the one in the default directory. It does not know about other images. It does not delete the directory from `--directory`, because it may be the user's.
 - `update` was tested only with local files. **To do after the first release newer than 0.4.0:** install 0.4.0, run `bsdhop update` without `BSDHOP_RELEASE`, and check the new version, the systems and the snapshot.
+
+## Stages 27–29 in steps
+
+All steps were done on 2026-12-30.
+
+**Stage 27, aliases:**
+
+1. Add `bsdhop alias`. An alias is a sh script beside `bin/bsdhop`, so it works in every shell and program, without changes in the settings of the shell
+2. Mark each script in its second line. bsdhop deletes and lists only files with this mark, and never replaces a file
+3. Delete the aliases in `uninstall`, because they do not work without the program
+4. Test with `scripts/test-alias.sh`
+
+| Decision | Reason |
+| --- | --- |
+| Names of macOS commands are refused | An alias for tar, for example, would also reach programs that need the one from macOS |
+| Only an installed bsdhop can create aliases | A program that was only built has no directory in which the shell looks |
+
+**Stage 28, the local network:**
+
+1. Add `lan:` before a port, in `forward` and in `start --forward`. The settings keep it
+2. Open such a port on all addresses of the Mac, and refuse a client whose address is not in a network that the Mac is connected to directly. This keeps out the internet and VPNs
+3. Test with `scripts/test-forward.sh`. The machine itself takes the part of another computer. A real second computer, and the firewall of macOS, were not tested. The rule for addresses from the internet was checked with a separate program
+
+| Decision | Reason |
+| --- | --- |
+| `auto` never opens ports to the network | The user would not know what is open |
+| The port is also opened on localhost separately | bsdhop then notices that another program on the Mac uses it |
+
+Limit: a server in FreeBSD sees all connections as coming from 127.0.0.1.
+
+**Stage 29, an unused machine:**
+
+1. Count the commands, shells and connections in bsdhop on macOS. The agent does not change. The program that looks for servers (`forward auto`) does not count
+2. Add `start --stop-after <time>`. The time is measured with a clock that stands still while the Mac sleeps
+3. Before each command, bsdhop asks the background process whether the machine is stopping because of this option. If it is, the command waits and starts the machine again. After `bsdhop stop`, a command fails as before
+4. Test with `scripts/test-idle.sh`
+
+Limit: a server that works in the background without connections does not keep the machine running. This is why the option is off by default.
 
 ## Building and signing
 

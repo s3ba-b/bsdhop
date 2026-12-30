@@ -28,8 +28,9 @@ final class PortManager {
     func add(_ ports: PortPair) throws {
         if chosen[ports.mac] != nil { throw POSIXError(.EADDRINUSE) }
         // The user's choice is more important than what was found.
-        if let forwarder = found.removeValue(forKey: ports.mac) {
-            forwarder.lead(to: ports.bsd)
+        if let forwarder = found[ports.mac] {
+            try forwarder.change(to: ports)
+            found.removeValue(forKey: ports.mac)
             chosen[ports.mac] = forwarder
         } else {
             chosen[ports.mac] = try PortForwarder(agent: agent, ports: ports)
@@ -81,7 +82,7 @@ final class PortManager {
     var description: [String] {
         let all = chosen.values.map { ($0.ports, "") } + found.values.map { ($0.ports, " (found)") }
         return all.sorted { $0.0.mac < $1.0.mac }.map { ports, note in
-            "localhost:\(ports.mac) leads to port \(ports.bsd) in FreeBSD\(note)"
+            "localhost:\(ports.mac) \(ports.isShared ? "(also from the local network) " : "")leads to port \(ports.bsd) in FreeBSD\(note)"
         } + unavailable.sorted { $0.key < $1.key }.map { port, reason in
             "port \(port) in FreeBSD has a server, but cannot be opened on macOS: \(reason)"
         } + (isAutomatic ? ["new servers in FreeBSD are found by themselves"] : [])
@@ -125,6 +126,8 @@ private final class PortWatcher: AgentStream {
     private static let command = ["/usr/local/libexec/bsdhop-system", "watch-ports"]
     /// More servers than this are not expected, and would only use up descriptors.
     private static let maxPorts = 200
+
+    let countsAsUse = false
 
     private let agent: AgentClient
     private let report: (Set<UInt16>) -> Void

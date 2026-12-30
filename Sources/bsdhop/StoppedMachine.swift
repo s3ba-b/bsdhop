@@ -13,6 +13,7 @@ enum StoppedMachine {
             // For the next start.
             if let cpus = settings.cpus { lines.append("cpus:     \(cpus)") }
             if let memory = settings.memory { lines.append("memory:   \(memory)") }
+            if let limit = settings.stopAfter { lines.append("stops:    after \(limit) without use") }
             for line in Shares(settings.sharedDirectories).description { lines.append("share:    \(line)") }
             for port in settings.forward { lines.append("forward:  \(port)") }
         } else if Setup.unfinishedDirectory == nil {

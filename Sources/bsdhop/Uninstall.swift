@@ -18,8 +18,9 @@ enum Uninstall {
 
         let settings = Settings.load()
         let data = withData ? dataFiles(settings) : []
-        // The program is last, so that an interrupted removal can be repeated.
-        let program = [installation.link.path, installation.directory.path]
+        // Aliases do not work without the program, which is last, so that an
+        // interrupted removal can be repeated.
+        let program = Aliases.files(in: installation).map(\.path) + [installation.link.path, installation.directory.path]
         print("This deletes:")
         for path in data + program { print("  \(path)") }
         if withData {

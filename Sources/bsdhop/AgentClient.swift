@@ -6,6 +6,12 @@ protocol AgentStream: AnyObject {
     func received(_ frame: Frame)
     /// The agent has started again and lost this stream.
     func agentRestarted()
+    /// False if the stream does not keep an unused machine running.
+    var countsAsUse: Bool { get }
+}
+
+extension AgentStream {
+    var countsAsUse: Bool { true }
 }
 
 /// Talks to the agent in FreeBSD over the second serial port.
@@ -19,7 +25,16 @@ final class AgentClient {
     /// How many times the agent has started.
     private(set) var starts = 0
     private var hasReportedVersion = false
-    private var streams: [UInt32: any AgentStream] = [:]
+    private var streams: [UInt32: any AgentStream] = [:] {
+        didSet {
+            let count = streams.values.count(where: \.countsAsUse)
+            if count != usedStreams { markUse() }
+            usedStreams = count
+        }
+    }
+    private var usedStreams = 0
+    /// This clock does not run while the Mac sleeps.
+    private var lastUse = SuspendingClock().now
     private var lastID: UInt32 = 0
 
     /// FreeBSD drops input when its buffer is full, so only this many bytes
@@ -66,6 +81,11 @@ final class AgentClient {
         streams[lastID] = stream
         return lastID
     }
+
+    /// How long there has been no command and no connection.
+    var idleTime: Duration { usedStreams > 0 ? .zero : SuspendingClock().now - lastUse }
+
+    func markUse() { lastUse = SuspendingClock().now }
 
     func isOpen(_ id: UInt32) -> Bool { streams[id] != nil }
 

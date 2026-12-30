@@ -10,6 +10,7 @@ struct Settings: Codable {
     /// Nil in settings from before these options existed.
     var cpus: Int?
     var memory: String?
+    var stopAfter: String?
 
     static let file = CommandSocket.directory.appendingPathComponent("settings.json")
 
@@ -28,8 +29,10 @@ struct Settings: Codable {
 
     /// The arguments for `bsdhop start`.
     var arguments: [String] {
-        sharedDirectories.flatMap { ["--share", $0] } + forward.flatMap { ["--forward", $0] }
-            + (cpus.map { ["--cpus", String($0)] } ?? [])
-            + (memory.map { ["--memory", $0] } ?? []) + [image]
+        var words = sharedDirectories.flatMap { ["--share", $0] } + forward.flatMap { ["--forward", $0] }
+        if let cpus { words += ["--cpus", String(cpus)] }
+        if let memory { words += ["--memory", memory] }
+        if let stopAfter { words += ["--stop-after", stopAfter] }
+        return words + [image]
     }
 }

@@ -46,7 +46,7 @@ final class CommandClient: @unchecked Sendable {
     ) -> Never {
         var payload = words.flatMap { (word: String) -> [UInt8] in Array(word.utf8) + [0] }
         guard payload.count <= Frame.maxExec else { fail("the command is too long") }
-        guard let socket = CommandSocket.connect() ?? (startsMachine ? startMachine() : nil) else {
+        guard let socket = connect() ?? (startsMachine ? startMachine() : nil) else {
             report("no machine is running")
             exit(1)
         }
@@ -63,6 +63,29 @@ final class CommandClient: @unchecked Sendable {
         }
         Thread.detachNewThread { client.forwardInput() }
         client.receive()
+    }
+
+    /// Connects to a machine that will not stop before the command starts. If it is
+    /// stopping because nobody used it, waits for the end and returns nil.
+    private static func connect() -> Int32? {
+        guard let socket = CommandSocket.connect() else { return nil }
+        _ = writeAll(Array(Frame(kind: .use).encoded), to: socket)
+        var decoder = FrameDecoder()
+        var buffer = [UInt8](repeating: 0, count: 256)
+        var isStopping = false
+        while true {
+            let count = read(socket, &buffer, buffer.count)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else {
+                close(socket)
+                return nil
+            }
+            for frame in decoder.push(buffer.prefix(count)) where frame.kind == .use {
+                if frame.payload == [1] { return socket }
+                if !isStopping { report("the machine is stopping, because it was not used; waiting for the end") }
+                isStopping = true
+            }
+        }
     }
 
     private static func startMachine() -> Int32 {

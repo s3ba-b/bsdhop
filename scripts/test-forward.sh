@@ -184,6 +184,26 @@ try:
     check("wrong port", forward("x")[0] == 1 and forward("0")[0] == 1 and forward("70000")[0] == 1)
     check("the other ports stay", forward()[1] == before and answers(ECHO))
 
+    # The local network. The machine is another computer for macOS, and it reaches
+    # macOS through the address of its router.
+    router = bsd("route -n get default | awk '/gateway:/ {print $2}'")
+
+    def answers_machine(port):
+        return bsd(f"echo hello | nc -N -w 3 {router} {port}") == "hello"
+
+    check("a usual port is closed to another computer", not answers_machine(ECHO))
+    check("port for the local network", forward(f"lan:{NEW}:7")[0] == 0 and answers_machine(NEW))
+    check("it works on this Mac too", answers(NEW) and answers(NEW, "::1"))
+    check("the list shows who can connect",
+          f"localhost:{NEW} (also from the local network) leads to port 7" in forward()[1])
+    forward("--remove", str(NEW))
+    check("closed to all after that", not answers_machine(NEW) and not is_open(NEW))
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        check("a port of a macOS program is not taken", forward(f"lan:{taken.getsockname()[1]}")[0] == 1)
+    check("wrong port for the local network", forward("lan:")[0] == 1 and forward("lan:auto")[0] == 1)
+
     def serve(port):
         bsd(f"""cat >/var/run/bsdhop-test{port}.conf <<END
 {NAMES[port]} stream tcp nowait root /bin/cat cat
@@ -206,6 +226,11 @@ inetd -a 127.0.0.1 -R 0 -p /var/run/bsdhop-test{port}.pid /var/run/bsdhop-test{p
     check("chosen ports are not found again", "leads to port 7 in FreeBSD (found)" not in forward()[1])
     check("a chosen port replaces a found one",
           forward(f"{SERVER}:79")[0] == 0 and exchange(SERVER, b"")[:9] == open_file[:9])
+    forward("--remove", str(SERVER))
+    soon(lambda: "(found)" in forward()[1])
+    check("a found port is closed to another computer", not answers_machine(SERVER))
+    check("a found port opens to the local network",
+          forward(f"lan:{SERVER}")[0] == 0 and answers_machine(SERVER))
     forward("--remove", str(SERVER))
     check("found again after that", soon(lambda: answers(SERVER)))
     bsd(f"kill $(cat /var/run/bsdhop-test{SERVER}.pid)")

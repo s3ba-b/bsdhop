@@ -44,7 +44,7 @@ Version 0.3.0 and older do not have this command. Stop the machine with `bsdhop 
 
 | Command | What it deletes |
 | --- | --- |
-| `bsdhop uninstall` | Only the program. FreeBSD stays, and a new installation finds it again |
+| `bsdhop uninstall` | Only the program and its aliases. FreeBSD stays, and a new installation finds it again |
 | `bsdhop uninstall --all` | Everything, including all your FreeBSD systems and snapshots |
 
 Both show the files first and ask. Stop the machine before, with `bsdhop stop`. If the disk image is on another drive, connect it, because bsdhop cannot delete files that it does not see.
@@ -54,6 +54,7 @@ To do the same by hand, delete these files:
 | Files | Where |
 | --- | --- |
 | The program | `~/.local/bin/bsdhop` and `~/.local/lib/bsdhop` |
+| Aliases | The files in `~/.local/bin` that `bsdhop alias` lists. Delete them before the program |
 | Settings and the log | `~/Library/Application Support/bsdhop` |
 | The disk image with all systems, about 4 GB or more: `freebsd.raw`, and everything whose name starts with `freebsd.raw.`, such as the snapshots in `freebsd.raw.snapshots` | In the directory from `--directory`, or with the settings if you did not give one |
 | Unfinished downloads: files that start with `bsdhop-FreeBSD-` or `FreeBSD-16.0-CURRENT-` | Next to the disk image |
@@ -101,7 +102,22 @@ Full-screen programs work too, for example `bsdhop vi /etc/rc.conf`. A command g
 
 What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/machine.log`. To use the console, start the machine with `bsdhop start --console` and log in as `root` (the image has no password). The machine then stays in that window. Closing the window shuts FreeBSD down, and Ctrl-] stops the machine immediately, like cutting the power.
 
-`help`, `setup`, `update`, `uninstall`, `start`, `status`, `stop`, `forward`, `import`, `export`, `clone`, `copy`, `grow`, `snapshot`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`help`, `setup`, `update`, `uninstall`, `alias`, `start`, `status`, `stop`, `forward`, `import`, `export`, `clone`, `copy`, `grow`, `snapshot`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+
+## Aliases
+
+An alias is a macOS command that runs a command in FreeBSD. After the first line below, `freebsd-version` works in the macOS terminal without `bsdhop` before it:
+
+```sh
+bsdhop alias freebsd-version
+bsdhop alias web-log -d web -u root tail /var/log/messages
+bsdhop alias
+bsdhop alias --remove web-log
+```
+
+The first name is the one on macOS. Without a command after it, the alias runs the FreeBSD command with the same name. `-d` and `-u` choose the system and the user; without `-d`, it is the system that is the default when the alias runs. Arguments of the alias are added at the end: `web-log -n 5` shows 5 lines.
+
+Each alias is a small file in `~/.local/bin`. bsdhop never replaces another file, and refuses names that macOS already uses, such as `tar`, because other programs on the Mac need them.
 
 ## Processors and memory
 
@@ -112,6 +128,18 @@ bsdhop start --cpus 4 --memory 4G
 ```
 
 `bsdhop start` without any option uses the values from the last time. With an option, all options that you leave out go back to their defaults. The least memory is 512 MB.
+
+## Stopping an unused machine
+
+The machine runs until `bsdhop stop`. To let it stop by itself, name the time without use, in minutes (`m`) or hours (`h`):
+
+```sh
+bsdhop start --stop-after 30m
+```
+
+A running command, an open shell and an open connection to a forwarded port count as use. A server or another program that works in the background does not, so do not use this option if such a program has to keep running. The time stands still while the Mac sleeps. With `--console`, the option has no effect.
+
+The next command starts the machine again. bsdhop remembers the option, like the others.
 
 ## A larger disk
 
@@ -183,7 +211,7 @@ bsdhop copy -u root nginx.conf test:/usr/local/etc/nginx/
 bsdhop start --forward 8080 --forward 8022:22
 ```
 
-A server in FreeBSD may listen on 127.0.0.1. On macOS the port is open only to this Mac, not to other computers. Add, remove and show ports while the machine runs. bsdhop remembers them for the next start:
+A server in FreeBSD may listen on 127.0.0.1. On macOS the port is open only to this Mac, not to other computers, unless you allow it (see below). Add, remove and show ports while the machine runs. bsdhop remembers them for the next start:
 
 ```sh
 bsdhop forward 8080:80
@@ -193,7 +221,22 @@ bsdhop forward
 
 `bsdhop forward auto` finds servers by itself: when a program in FreeBSD starts to listen on a TCP port, the same port opens on macOS, and closes when the program ends. This works about a second after the change. If a macOS program already uses the port, or its number is below 1024, `bsdhop forward` says so; choose another port then, such as `8080:80`. Turn it off with `bsdhop forward --remove auto`. At the start of the machine, use `--forward auto`.
 
-To try it, start a server for one request, and open it from another window:
+To let in other computers from your local network, for example a phone on the same Wi-Fi, write `lan:` before the port. This works for one port at a time, and never for `auto`:
+
+```sh
+bsdhop forward lan:8080:80
+ipconfig getifaddr en0
+```
+
+The second command usually shows the address of your Mac on Wi-Fi. The other computer then opens `http://<address>:8080`. If the port is already forwarded, remove it first. To close it, use `bsdhop forward --remove 8080`.
+
+- Everybody in that network can connect, also in a café. Do this only with a server that is meant for others.
+- For the server, every connection comes from 127.0.0.1. A server that trusts this address, as some databases do, then trusts the whole network.
+- bsdhop refuses connections from the internet and from a VPN.
+- If the firewall of macOS is on, it may block bsdhop.
+- bsdhop remembers the port, and opens it again in the next network too.
+
+To try a port, start a server for one request, and open it from another window:
 
 ```sh
 bsdhop sh -c 'printf "HTTP/1.0 200 OK\r\n\r\nhello from FreeBSD\n" | nc -N -l 127.0.0.1 8080'

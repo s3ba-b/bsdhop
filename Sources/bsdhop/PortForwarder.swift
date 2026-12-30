@@ -2,19 +2,26 @@ import Foundation
 
 /// A port on macOS and the port in FreeBSD that it leads to.
 struct PortPair {
+    /// Stands before a port that is open to the local network.
+    private static let networkPrefix = "lan:"
+
     let mac: UInt16
     let bsd: UInt16
+    /// True if other computers in the local network can connect.
+    let isShared: Bool
 
-    init(mac: UInt16, bsd: UInt16) {
+    init(mac: UInt16, bsd: UInt16, isShared: Bool = false) {
         self.mac = mac
         self.bsd = bsd
+        self.isShared = isShared
     }
 
-    var text: String { "\(mac):\(bsd)" }
+    var text: String { "\(isShared ? Self.networkPrefix : "")\(mac):\(bsd)" }
 
-    /// Reads "8080" or "8080:80".
+    /// Reads "8080" or "8080:80", and the same after "lan:".
     init?(_ text: String) {
-        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        isShared = text.hasPrefix(Self.networkPrefix)
+        let parts = text.dropFirst(isShared ? Self.networkPrefix.count : 0).split(separator: ":", omittingEmptySubsequences: false)
         guard (1...2).contains(parts.count),
               let mac = UInt16(parts[0]), let bsd = UInt16(parts[parts.count - 1]),
               mac > 0, bsd > 0
@@ -25,7 +32,7 @@ struct PortPair {
 }
 
 /// Accepts connections on localhost in macOS and passes them to FreeBSD.
-/// Other computers cannot connect.
+/// Other computers cannot connect, unless the port is shared.
 @MainActor
 final class PortForwarder {
     private let agent: AgentClient
@@ -37,15 +44,30 @@ final class PortForwarder {
     init(agent: AgentClient, ports: PortPair) throws {
         self.agent = agent
         self.ports = ports
-        // Programs try both addresses of localhost, in either order.
-        for family in [AF_INET, AF_INET6] {
-            let descriptor: Int32
-            do {
-                descriptor = try Self.listen(family, port: ports.mac)
-            } catch {
-                stop()
-                throw error
+        do {
+            // Also for a shared port, because this finds out whether another
+            // program on this Mac uses it.
+            try listen(onAllAddresses: false)
+            if ports.isShared { try listen(onAllAddresses: true) }
+        } catch {
+            stop()
+            throw error
+        }
+    }
+
+    private func listen(onAllAddresses isShared: Bool) throws {
+        var descriptors: [Int32] = []
+        do {
+            // Programs try both addresses of localhost, in either order.
+            for family in [AF_INET, AF_INET6] {
+                descriptors.append(try Self.listen(family, port: ports.mac, onAllAddresses: isShared))
             }
+        } catch {
+            // A half of the change would leave the port open.
+            for descriptor in descriptors { close(descriptor) }
+            throw error
+        }
+        for descriptor in descriptors {
             let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: .main)
             source.setEventHandler { [weak self] in
                 MainActor.assumeIsolated { self?.accept(from: descriptor) }
@@ -56,7 +78,11 @@ final class PortForwarder {
         }
     }
 
-    func lead(to port: UInt16) { ports = PortPair(mac: ports.mac, bsd: port) }
+    /// Changes a port that was open only to this Mac.
+    func change(to new: PortPair) throws {
+        if new.isShared { try listen(onAllAddresses: true) }
+        ports = new
+    }
 
     /// Accepts no new connections. The open ones go on.
     func stop() {
@@ -64,7 +90,7 @@ final class PortForwarder {
         listeners = []
     }
 
-    private static func listen(_ family: Int32, port: UInt16) throws -> Int32 {
+    private static func listen(_ family: Int32, port: UInt16, onAllAddresses isShared: Bool) throws -> Int32 {
         let descriptor = socket(family, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw CommandSocket.currentError() }
         // Allows starting again while old connections are still closing.
@@ -75,13 +101,15 @@ final class PortForwarder {
             var address = sockaddr_in()
             address.sin_family = sa_family_t(AF_INET)
             address.sin_port = port.bigEndian
-            address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+            address.sin_addr.s_addr = (isShared ? INADDR_ANY : INADDR_LOOPBACK).bigEndian
             result = bind(descriptor, to: &address)
         } else {
             var address = sockaddr_in6()
             address.sin6_family = sa_family_t(AF_INET6)
             address.sin6_port = port.bigEndian
-            address.sin6_addr = in6addr_loopback
+            address.sin6_addr = isShared ? in6addr_any : in6addr_loopback
+            // IPv4 has a socket of its own.
+            set(IPV6_V6ONLY, on: descriptor, level: IPPROTO_IPV6)
             result = bind(descriptor, to: &address)
         }
         guard result == 0, Darwin.listen(descriptor, 128) == 0 else {
@@ -105,8 +133,18 @@ final class PortForwarder {
     }
 
     private func accept(from listener: Int32) {
-        let descriptor = Darwin.accept(listener, nil, nil)
+        var peer = sockaddr_storage()
+        var size = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        let descriptor = withUnsafeMutablePointer(to: &peer) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.accept(listener, $0, &size) }
+        }
         guard descriptor >= 0 else { return }
+        // A shared port is open on all addresses of the Mac, also on those that
+        // can be reached from the internet or a VPN.
+        guard LocalNetwork.contains(peer) else {
+            close(descriptor)
+            return
+        }
         Self.set(SO_NOSIGPIPE, on: descriptor, level: SOL_SOCKET)
         Self.set(TCP_NODELAY, on: descriptor, level: IPPROTO_TCP)
 
