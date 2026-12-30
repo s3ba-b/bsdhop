@@ -47,6 +47,7 @@ The user works in separate FreeBSD systems (jails), as with distributions in WSL
 | Project name | bsdhop (decided 2026-12-29; until then the project was called bsdbox) | Short, convenient as a command, does not contain "WSL", "Windows" or "FreeBSD". The name bsdbox was given up because the FreeBSD source tree already has a tool with that name (`tools/bsdbox`, a small program similar to busybox), and there was an older system called BSDBox (2004–2005, on SourceForge) |
 | Language on the macOS side | Swift | Virtualization.framework is an API for Swift and Objective-C, with no intermediate layer |
 | Hardware | A Mac with Apple Silicon | The FreeBSD image must be arm64 (in the file name: arm64-aarch64) |
+| Supported macOS | Only macOS 27, the version on which bsdhop is tested (decided 2026-12-31). Older versions of macOS and older hardware are not supported | The README promised macOS 13 or later, but nothing older than 27 was tested. All own tests so far were on a Mac with M1 |
 | Virtualization API | Virtualization.framework | Apple's built-in API for virtual machines |
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
@@ -216,6 +217,7 @@ Smaller tasks from the same comparison. They can be done at any time, also betwe
 | --- | --- | --- | --- |
 | Measuring the speed of the GPU | – | S | The plan has numbers for the same OpenGL test on the GPU and on the processor. The GPU is the main difference from other projects, and there is no number for it yet |
 | Installation with Homebrew | jailrun, bsdkrun, jailmachine | S | `brew install` installs bsdhop, and `bsdhop setup` then prepares FreeBSD. `bsdhop update` and `bsdhop uninstall` do not damage what Homebrew installed |
+| Limiting the program to macOS 27 | – | S | `install.sh` refuses older versions, `Package.swift` names macOS 27, the checks for older versions are gone from the code, and the pages in `docs/` say the same as the README |
 | Automatic builds and tests on GitHub | – | S | This is S2 in "Security improvements". It also gives users a reason to trust the project |
 | A read-only option for `--share` | Cube, jailmachine | S | This is a part of S4 in "Security improvements". A system can read the directory and cannot change it |
 
@@ -347,7 +349,7 @@ The order matters: each step can be tested with the trial version of the next on
 
 | Decision proposed | Reason |
 | --- | --- |
-| A library in a separate file, loaded only when needed | The rest of bsdhop keeps working on macOS 13. The GPU needs macOS 27 |
+| A library in a separate file, loaded only when needed | The rest of bsdhop did not need macOS 27 at that time; since 2026-12-31 only macOS 27 is supported. The machine also starts without the library |
 | The GPU is off by default, and only one system has it | The library reads commands that come from the system. A bug in it could stop the machine, or be used to run code on the Mac with the rights of the user (see S9) |
 | The choice is kept in FreeBSD in `/usr/local/bsdhop/.gpu`, and the settings on the Mac hold only whether the device is there | `bsdhop remove` deletes the choice together with the system, so a new system with the same name does not get the GPU. Clones do not get it either |
 | A change of the GPU needs a restart of the machine, if the device was not there | A device cannot be added to a running machine in the current code. `bsdhop gpu` says so, and does not stop the machine by itself |
@@ -370,7 +372,7 @@ What came out of it:
 **To check later** (decided on 2026-12-30): the speed (a task in "Next stages" since 2026-12-31), several programs at once, and suspending the machine while the graphics device is in use.
 
 - G3 is postponed, because the FreeBSD driver has no Vulkan, and the Mac would also need a translator from Vulkan to Metal, such as MoltenVK. We come back to it when a specific program needs Vulkan. OpenGL from G2 does not depend on it.
-- Only the GPU needs macOS 27. The rest should keep working from macOS 13.
+- Only the GPU uses functions that are new in macOS 27. Since 2026-12-31, all of bsdhop supports only macOS 27.
 - Access to the GPU weakens the isolation of a system, so it is turned on for each system separately.
 - The FreeBSD driver (drm-kmod pull request 517) is still open (checked on 2026-12-30). It has 2D and OpenGL (virgl), but not Vulkan. Its author tested OpenGL on 16.0-CURRENT arm64 in UTM, not in Virtualization.framework. The description does not mention tests of Vulkan. A fork, VaultBSD/drm-kmod, lists Vulkan support (Venus); this was not checked.
 - Rejected on 2026-12-30: ANGLE, which runs OpenGL ES on Metal, in place of Apple's OpenGL. It does not have the whole OpenGL, only OpenGL ES. Known risk: Apple has marked its OpenGL as deprecated, so it may disappear one day.
@@ -944,7 +946,7 @@ Compared on 2026-12-29 and again on 2026-12-31, from documentation only; none of
 - No project was found that combines many systems in one machine, a default system and an automatic start on Virtualization.framework. This is what makes bsdhop different.
 - OpenGL on the GPU of the Mac is the second difference. The documentation that was read does not mention 3D for FreeBSD in any of these projects, and Cube says that it has none.
 - jailrun is the closest in having many jails in one machine, but it uses QEMU.
-- The main weakness of bsdhop is the dependence on one snapshot of a development version, which gets no fixes (stages 32–34). The others are the network shared by all systems (stage 35), no OCI images (stage 36), and tests only on macOS 27. The installation, a weakness on 2026-12-29, was solved in stage 16.
+- The main weakness of bsdhop is the dependence on one snapshot of a development version, which gets no fixes (stages 32–34). The others are the network shared by all systems (stage 35), and no OCI images (stage 36). The installation, a weakness on 2026-12-29, was solved in stage 16.
 - FreeBSD-vz is good code to read, but it has no license file, so do not copy the code.
 - apple/container runs Linux containers, so it is not an alternative in this variant.
 

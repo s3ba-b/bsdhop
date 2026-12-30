@@ -15,7 +15,7 @@ The full plan, with stages, decisions and sources, is in [docs/plan.md](docs/pla
 ## Requirements
 
 - A Mac with Apple Silicon
-- macOS 13 or later (tested only on macOS 27)
+- macOS 27. Older versions are not supported
 - About 6 GB of free disk space
 
 ## Installing
