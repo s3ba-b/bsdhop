@@ -35,6 +35,10 @@ let version = "0.3.0"
 let usage = """
     usage: bsdhop setup [--directory <directory>]
                download and prepare FreeBSD, or update the files in it
+           bsdhop update [--yes]
+               update bsdhop and the files in FreeBSD; makes a snapshot first
+           bsdhop uninstall [--all] [--yes]
+               delete the program; with --all, also FreeBSD with all systems
            bsdhop
                open a shell in the default system
            bsdhop [--] <command> [argument ...]
@@ -43,8 +47,9 @@ let usage = """
                the same in another system or as another user, such as root
 
     Systems:
-           bsdhop import [--setup <script>] <name> <base.txz>
-               create a system from an archive; the first one becomes the default
+           bsdhop import [--setup <script>] <name> [<base.txz>]
+               create a system from an archive, or download FreeBSD 15.2 for it;
+               the first system becomes the default
                --setup    then run a script from macOS in it as root
            bsdhop export <name> <file.tzst>
                save a stopped system in a file, which import accepts
@@ -83,7 +88,8 @@ let usage = """
            bsdhop forward [[--remove] <port> or <macOS port>:<FreeBSD port> or auto]
                add or remove a port without a restart, or show the ports
            bsdhop status
-               show whether the machine is running
+               show the version, the disk image and whether the machine is
+               running; the exit code is 1 if it is not
            bsdhop stop
                shut it down
            bsdhop grow <size>
@@ -98,6 +104,7 @@ let usage = """
                open a shell or run a command in the machine itself, for repairs
            bsdhop --ping <disk-image.raw>
                check that the agent answers
+           bsdhop help
            bsdhop --version
     """
 
@@ -130,7 +137,7 @@ case nil, "-d", "-u":
     }
     if arguments.isEmpty { Systems.openShell(name: name, user: user) }
     Systems.run(arguments, name: name, user: user)
-case "-h", "--help":
+case "-h", "--help", arguments.count == 1 ? "help" : nil:
     print(usage)
     exit(0)
 case "--version" where arguments.count == 1:
@@ -140,6 +147,12 @@ case "setup" where arguments.count == 1:
     Setup.run(directory: nil)
 case "setup" where arguments.count == 3 && arguments[1] == "--directory":
     Setup.run(directory: arguments[2])
+case "update" where arguments.count == 1:
+    Update.run(isConfirmed: false)
+case "update" where arguments.count == 2 && arguments[1] == "--yes":
+    Update.run(isConfirmed: true)
+case "uninstall":
+    Uninstall.run(Array(arguments.dropFirst()))
 case "start":
     let isPlain = arguments.count == 1
     while arguments.count > 1, arguments[1].hasPrefix("--") {
@@ -227,7 +240,11 @@ case "forward" where arguments.count == 3 && arguments[1] == "--remove":
     CommandClient.ask(.forward, "remove \(arguments[2])")
 case "stop" where arguments.count == 1:
     CommandClient.ask(.shutdown)
-case "import" where arguments.count == 3:
+case "import" where arguments.count == 2 && !arguments[1].hasPrefix("-"):
+    Systems.importDownload(name: arguments[1])
+case "import" where arguments.count == 4 && arguments[1] == "--setup":
+    Systems.importDownload(name: arguments[3], setup: arguments[2])
+case "import" where arguments.count == 3 && arguments[1] != "--setup":
     Systems.importArchive(arguments[2], name: arguments[1])
 case "import" where arguments.count == 5 && arguments[1] == "--setup":
     Systems.importArchive(arguments[4], name: arguments[3], setup: arguments[2])
@@ -259,7 +276,7 @@ case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "setup", "forward", "import", "export", "clone", "copy", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
+case "help", "setup", "update", "forward", "import", "export", "clone", "copy", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()
@@ -440,7 +457,9 @@ func describeMachine() -> String {
     let minutes = Int(Date().timeIntervalSince(startTime)) / 60
     var lines = [
         "state:    \(state)",
+        "version:  \(version)",
         "image:    \(image.path)",
+        "disk:     \(DiskImage.describe(image.path) ?? "missing")",
         "running:  \(minutes / 60) h \(minutes % 60) min",
         "process:  \(getpid())",
         "cpus:     \(resources.cpus)",

@@ -102,9 +102,26 @@ scripts/build-virtiofs.sh
 bin/bsdhop stop
 ```
 
+## Testing
+
+Most scripts need a prepared image and a system in it, here named `test`. Some of them start the machine themselves, and others use a running one:
+
+| Script | Tests | Machine before |
+| --- | --- | --- |
+| `cargo test --manifest-path agent/Cargo.toml` | The agent, on macOS | Not needed |
+| `scripts/test-commands.sh` | Commands | Running |
+| `scripts/test-share.sh ~/bsd-files` | Sharing a directory | Running, with `--share ~/bsd-files` |
+| `scripts/test-systems.sh ~/bsd-files images/base.txz` | Separate systems | Running, with `--share ~/bsd-files` |
+| `scripts/test-session.sh test` | The shell. Shuts the machine down at the end | Running |
+| `scripts/test-forward.sh` | Ports, see the first lines of the script | See the script |
+| `scripts/test-background.sh images/freebsd.raw` | Starting and stopping | Stopped |
+| `scripts/test-default.sh images/freebsd.raw test` | The default system and the automatic start. The system has to work as root (`bsdhop set-user test root`) and must not be named `freebsd`, like the machine | Stopped |
+| `scripts/test-machine.sh images/freebsd.raw` | Options, a larger disk and snapshots, on a temporary copy of the image | Stopped |
+| `scripts/test-install.sh`, see "Making a release" | Installing, updating and removing | Does not matter |
+
 ## Making a release
 
 1. Set the same version in `Sources/bsdhop/main.swift` and `CHANGELOG.md`.
-2. Run `scripts/package.sh`. It needs the results of steps 3 and 6, and writes the archive and its checksum to `dist/`.
+2. Run `scripts/package.sh`. It needs the results of steps 3 and 6, and writes the archive, its checksum and a file with the version to `dist/`.
 3. Run `scripts/test-install.sh <FreeBSD-16.0...raw.xz> <base.txz>`. It installs everything from local files in a temporary directory.
-4. Create a release on GitHub with both files from `dist/`. `install.sh` takes them from the latest release, so publish the release before the changes in `install.sh` reach the branch `main`.
+4. Create a release on GitHub with all 3 files from `dist/`. `bsdhop update` does not work without the file `bsdhop-macos-arm64.version`. `install.sh` takes them from the latest release, so publish the release before the changes in `install.sh` reach the branch `main`.

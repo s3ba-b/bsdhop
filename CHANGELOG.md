@@ -2,6 +2,26 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Updating with one command: `update`. It makes a snapshot of the machine first.
+- Removing bsdhop: `uninstall`, and `uninstall --all` for FreeBSD with all systems too.
+- `import <name>` without an archive downloads FreeBSD 15.2.
+- `bsdhop help`.
+
+### Changed
+
+- `status` also describes a stopped machine, and shows the version, the size of the disk and the space it takes. The exit code for a stopped machine is still 1.
+
+### Fixed
+
+- The installation command with `--directory`, run again, updates bsdhop. Before, it stopped after it had replaced only the program.
+- An interrupted setup with `--directory` goes on in the same directory with `bsdhop setup`.
+- `install.sh` changes nothing while the machine is running.
+- An update does not create the system `freebsd` again if you have removed all systems.
+
 ## 0.3.0
 
 ### Added

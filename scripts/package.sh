@@ -18,7 +18,7 @@ mkdir -p "$package/bin" "$package/share/guest"
 cp -X "$root/bin/bsdhop" "$package/bin/"
 "$root/scripts/collect-guest.sh" "$package/share/guest"
 rm "$package/share/guest/export-sysroot.sh"
-cp -X "$root/scripts/prepare-image.sh" "$package/share/"
+cp -X "$root/scripts/prepare-image.sh" "$root/install.sh" "$package/share/"
 cp -X "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$package/"
 
 # The archive contains compiled code by other authors. Their licenses ask for
@@ -55,4 +55,6 @@ fi
 cd "$root/dist"
 COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname wheel -czf $name.tar.gz bsdhop
 shasum -a 256 $name.tar.gz >$name.tar.gz.sha256
+# `bsdhop update` compares this version with its own.
+"$package/bin/bsdhop" --version | awk '{print $2}' >$name.version
 ls -lh $name.tar.gz

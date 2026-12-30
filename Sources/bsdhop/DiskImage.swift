@@ -46,6 +46,14 @@ enum DiskImage {
         Systems.call(["grow"])
     }
 
+    /// The size of the disk, and the space that it takes on the Mac. Nil without a file.
+    static func describe(_ path: String) -> String? {
+        var state = stat()
+        guard stat(path, &state) == 0 else { return nil }
+        let taken = String(format: "%.1f GB", Double(state.st_blocks) * 512 / Double(1 << 30))
+        return "\(ByteSize(bytes: UInt64(state.st_size))), takes \(taken) on the Mac"
+    }
+
     /// A clone on APFS takes no time, and no space until the image changes.
     private static func makeBackup(of path: String, at backup: String) -> Bool {
         // The backup of an interrupted change is older, so it is the right one.

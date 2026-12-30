@@ -25,6 +25,8 @@ struct Snapshots {
         }
     }
 
+    static func exists(_ name: String) -> Bool { Snapshots().names.contains(name) }
+
     private func create(_ name: String) -> Never {
         // Letters and digits first, so that the name is never a path or an option.
         guard name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,63}/) != nil else {

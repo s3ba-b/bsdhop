@@ -1,36 +1,25 @@
-import CryptoKit
 import Foundation
 
 /// Prepares FreeBSD: downloads the disk image, installs the agent in it and
 /// creates the first system. If an image exists already, only updates the agent
-/// and the scripts in it.
+/// and the scripts in it. An interrupted setup goes on when it is run again.
 enum Setup {
-    private struct Download {
-        let name: String
-        let url: String
-        let sha256: String
-    }
-
-    private static let image = Download(
-        name: "FreeBSD-16.0-CURRENT-arm64-aarch64-ufs-20261228-9c8d81a3524f-293284.raw.xz",
-        url: "https://github.com/s3ba-b/bsdhop/releases/download/freebsd-image-20261228/",
-        sha256: "13e0f04ea80b724eefff8058bd0486a00855ec639e14567527f748e2f953ad92")
-    private static let base = Download(
-        name: "base.txz",
-        url: "https://download.freebsd.org/releases/arm64/aarch64/15.2-RELEASE/",
-        sha256: "3728bedd87e5eb2d5c8c9c050603d4b1c1ba2407412f65c2a3334415f0a022c5")
     private static let systemName = "freebsd"
     private static let diskSize = ByteSize(gigabytes: 20)
     /// What a new installation needs, with the files that are deleted at the end.
     private static let neededSpace: Int64 = 6 << 30
+    /// Exists from the beginning of a new installation until its end, and holds
+    /// the directory of the image. An interrupted setup can then go on without
+    /// `--directory`, and an update does not create a system that was removed.
+    static let unfinishedFile = CommandSocket.directory.appendingPathComponent("setup-unfinished")
+
+    /// The directory of the image in an interrupted installation.
+    static var unfinishedDirectory: URL? {
+        (try? String(contentsOf: unfinishedFile, encoding: .utf8)).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
 
     static func run(directory: String?) -> Never {
-        // bin/bsdhop is often a link into the directory with the other files.
-        let program = URL(fileURLWithPath: Bundle.main.executablePath ?? "").resolvingSymlinksInPath()
-        let files = program.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("share")
-        guard FileManager.default.fileExists(atPath: files.appendingPathComponent("guest/bsdhop-agent").path)
-        else {
+        guard let files = Installation.files else {
             fail("the files for FreeBSD are missing; setup works only in an installed bsdhop, see README.md")
         }
         guard let lock = try? CommandSocket.lock() else {
@@ -38,24 +27,25 @@ enum Setup {
         }
 
         let known = Settings.load()
-        var settings: Settings
-        var isNew = false
+        let chosen = directory.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let settings: Settings
         if let known, FileManager.default.fileExists(atPath: known.image) {
-            if directory != nil { fail("there is an image already: \(known.image)") }
+            // The command of the installation, repeated, is an update.
+            if let chosen, !isSameFile(imagePath(in: chosen), known.image) {
+                fail("FreeBSD is already in \(known.image); to update the files in it, run: bsdhop setup")
+            }
             settings = known
             report("updating the files in \(known.image)")
         } else {
             // An image on a drive that is not connected should not be replaced.
-            if let known, directory == nil {
+            if let known, chosen == nil, unfinishedDirectory == nil {
                 fail("""
                     there is no \(known.image); connect its drive, or create a new image with: \
                     bsdhop setup --directory <directory>
                     """)
             }
-            let folder = directory.map { URL(fileURLWithPath: $0, isDirectory: true) }
-                ?? CommandSocket.directory
-            settings = Settings(image: folder.appendingPathComponent("freebsd.raw").path)
-            isNew = true
+            let folder = chosen ?? unfinishedDirectory ?? CommandSocket.directory
+            settings = Settings(image: imagePath(in: folder))
             createImage(at: settings.image, in: folder)
         }
         guard execute("/bin/sh", [
@@ -70,29 +60,41 @@ enum Setup {
             FileHandle.standardError.write(Data(messages.utf8))
             fail("the agent was not installed; the console of FreeBSD is in \(Background.logFile)")
         }
-        guard isNew || !hasSystems() else {
+        guard unfinishedDirectory != nil else {
             report("the update is ready")
             exit(0)
         }
-        createSystem(in: URL(fileURLWithPath: settings.image).deletingLastPathComponent())
+        // The image may be from an earlier installation, with its systems.
+        if !hasSystems() { createSystem(in: URL(fileURLWithPath: settings.image).deletingLastPathComponent()) }
+        unlink(unfinishedFile.path)
         report("ready; open a shell in FreeBSD with: bsdhop")
         exit(0)
     }
 
+    private static func imagePath(in folder: URL) -> String { folder.appendingPathComponent("freebsd.raw").path }
+
+    /// The same file can have several paths, for example through a link.
+    private static func isSameFile(_ first: String, _ second: String) -> Bool {
+        var (one, two) = (stat(), stat())
+        return stat(first, &one) == 0 && stat(second, &two) == 0
+            && one.st_dev == two.st_dev && one.st_ino == two.st_ino
+    }
+
     private static func createImage(at path: String, in folder: URL) {
-        // Left by an interrupted setup, which can go on from here.
-        if FileManager.default.fileExists(atPath: path) { return }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(folder.path.utf8).write(to: unfinishedFile, options: .atomic)
         } catch {
-            fail("cannot create \(folder.path): \(error.localizedDescription)")
+            fail("cannot prepare \(folder.path): \(error.localizedDescription)")
         }
+        // Left by an interrupted setup, which can go on from here.
+        if FileManager.default.fileExists(atPath: path) { return }
         let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage
         if let free, free < neededSpace {
             fail("bsdhop needs \(neededSpace >> 30) GB of free space, and the drive has \(free >> 30) GB")
         }
-        let archive = fetch(image, "FreeBSD (600 MB)", to: folder)
+        let archive = fetch(.image, to: folder)
         report("unpacking FreeBSD")
         let partial = path + ".partial"
         guard unpack(archive.path, to: partial), rename(partial, path) == 0 else {
@@ -103,7 +105,7 @@ enum Setup {
     }
 
     private static func createSystem(in folder: URL) {
-        let archive = fetch(base, "the first system, FreeBSD 15.2 (150 MB)", to: folder)
+        let archive = fetch(.base, to: folder)
         guard bsdhop(["import", systemName, archive.path]) else {
             fail("cannot create the first system; to try again, run: bsdhop setup")
         }
@@ -114,35 +116,12 @@ enum Setup {
         bsdhop(["--system", "sh", "-c", "ls -d /usr/local/bsdhop/*/ >/dev/null 2>&1"])
     }
 
-    /// Downloads a file, goes on with an interrupted download, and checks it.
-    private static func fetch(_ download: Download, _ title: String, to folder: URL) -> URL {
-        let file = folder.appendingPathComponent(download.name)
-        if checksum(of: file) == download.sha256 { return file }
-        let partial = file.appendingPathExtension("partial")
-        // The tests take the files from a local directory.
-        let from = ProcessInfo.processInfo.environment["BSDHOP_DOWNLOADS"] ?? download.url
-        report("downloading \(title)")
-        let progress = isatty(STDERR_FILENO) == 1 ? "--progress-bar" : "-sS"
-        guard execute("/usr/bin/curl", [
-            "-fL", progress, "--retry", "3", "-C", "-", "-o", partial.path, from + download.name,
-        ]) else {
-            fail("cannot download \(from + download.name); to go on, run: bsdhop setup")
+    private static func fetch(_ download: Download, to folder: URL) -> URL {
+        do {
+            return try download.fetch(to: folder, command: "bsdhop setup")
+        } catch {
+            fail(error.message)
         }
-        guard checksum(of: partial) == download.sha256 else {
-            unlink(partial.path)
-            fail("the checksum of \(download.name) is wrong, so it was deleted; run again: bsdhop setup")
-        }
-        guard rename(partial.path, file.path) == 0 else {
-            fail("cannot save \(file.path): \(String(cString: strerror(errno)))")
-        }
-        return file
-    }
-
-    private static func checksum(of file: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-        var hash = SHA256()
-        while let data = try? handle.read(upToCount: 1 << 20), !data.isEmpty { hash.update(data: data) }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Unpacks the image. Empty parts take no space on the drive. FreeBSD makes

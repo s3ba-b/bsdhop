@@ -27,7 +27,12 @@ main() {
     (cd "$work" && shasum -a 256 -c "$archive.sha256" >/dev/null) || fail "the download is damaged; try again"
     tar -xzf "$work/$archive" -C "$work"
 
-    rm -rf "$prefix/lib/bsdhop"
+    # Checked before anything changes, because the files in FreeBSD can be
+    # updated only while the machine is stopped, and have to fit the program.
+    if "$work/bsdhop/bin/bsdhop" status >/dev/null 2>&1; then
+        fail "the machine is running, so nothing was changed; stop it with: bsdhop stop; then try again"
+    fi
+    [ ! -e "$prefix/lib/bsdhop" ] || mv "$prefix/lib/bsdhop" "$work/old"
     mv "$work/bsdhop" "$prefix/lib/bsdhop"
     ln -sf ../lib/bsdhop/bin/bsdhop "$prefix/bin/bsdhop"
     echo "installed bsdhop in $prefix/bin"

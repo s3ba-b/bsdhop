@@ -15,6 +15,12 @@ enum CommandSocket {
         withSocket { Darwin.connect($0, $1, $2) }
     }
 
+    static var isMachineRunning: Bool {
+        guard let socket = connect() else { return false }
+        close(socket)
+        return true
+    }
+
     /// Only the current user can open the directory.
     static func createDirectory() throws {
         try FileManager.default.createDirectory(

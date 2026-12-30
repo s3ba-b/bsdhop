@@ -24,7 +24,11 @@ final class CommandClient: @unchecked Sendable {
     /// Runs `bsdhop status`, `bsdhop stop` or `bsdhop forward`.
     static func ask(_ kind: Frame.Kind, _ request: String = "") -> Never {
         guard let socket = CommandSocket.connect() else {
-            report("no machine is running")
+            if kind == .status {
+                print(StoppedMachine.describe(), terminator: "")
+            } else {
+                report("no machine is running")
+            }
             exit(1)
         }
         let client = CommandClient(socket: socket)
@@ -63,7 +67,7 @@ final class CommandClient: @unchecked Sendable {
 
     private static func startMachine() -> Int32 {
         guard let settings = Settings.load() else {
-            fail("no machine is running; start one with: bsdhop start <disk-image.raw>")
+            fail("there is no FreeBSD yet; to download it, run: bsdhop setup")
         }
         guard FileManager.default.fileExists(atPath: settings.image) else {
             fail("cannot start the machine: there is no \(settings.image); is its drive connected?")

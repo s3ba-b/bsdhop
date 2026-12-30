@@ -76,6 +76,34 @@ enum Systems {
         call(["import", name, userName, String(getuid())])
     }
 
+    /// Creates a system from FreeBSD 15.2, which bsdhop downloads and deletes again.
+    static func importDownload(name: String, setup script: String? = nil) -> Never {
+        // Checked before the download, which can take long. FreeBSD has the same rule.
+        guard name.wholeMatch(of: /[a-z][a-z0-9_-]{0,31}/) != nil else {
+            fail("a name has to start with a-z and contain only a-z, 0-9, - and _, at most 32 characters")
+        }
+        if let script, access(script, R_OK) != 0 { fail("cannot read \(script)") }
+        let isFree = Program.bsdhop(["--system", "test", "!", "-e", "/usr/local/bsdhop/\(name)"])
+        guard isFree == 0 else {
+            if isFree == 1 { fail("the system \(name) already exists") }
+            exit(isFree ?? 1)
+        }
+        // The settings exist, because the machine is running.
+        let folder = Settings.load().map { URL(fileURLWithPath: $0.image).deletingLastPathComponent() }
+            ?? CommandSocket.directory
+        let options = script.map { ["--setup", $0] } ?? []
+        let archive: URL
+        do {
+            archive = try Download.base.fetch(
+                to: folder, command: "bsdhop import \((options + [name]).joined(separator: " "))")
+        } catch {
+            fail(error.message)
+        }
+        let code = Program.bsdhop(["import"] + options + [name, archive.path]) ?? 1
+        unlink(archive.path)
+        exit(code)
+    }
+
     /// Creates a system and runs a script in it as root, for example to install
     /// programs. If the script fails, the system stays, so its state can be checked.
     static func importArchive(_ path: String, name: String, setup script: String) -> Never {

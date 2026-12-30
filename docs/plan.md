@@ -215,11 +215,11 @@ The stages, in the recommended order. The cost is an estimate, as above:
 
 | # | Stage | Solves | Cost | What "done" looks like |
 | --- | --- | --- | --- | --- |
-| 22 | Repairing the installation and updates, and describing the whole removal in the README | P1–P5 | S–M | New checks in `scripts/test-install.sh` pass for P1, P2, P3 and P5, and the README names all files that have to be deleted |
-| 23 | `bsdhop help`, a `status` that also describes a stopped machine, and README examples for the installed program | P6 | S | `bsdhop help` prints the usage and does not start the machine. `bsdhop status` shows the version, the image and the space it takes. The examples work without a build |
-| 24 | `bsdhop uninstall` | – | M | It shows what it will delete and asks first. By default it deletes only the program. With `--all`, no file of bsdhop is left, also in the directory from `--directory` |
-| 25 | `bsdhop update` | – | M | One command updates the program and the files in FreeBSD. It asks before it stops the machine, and makes a snapshot before the change |
-| 26 | `bsdhop import <name>` without an archive | – | S | The command downloads FreeBSD 15.2, checks it and creates the system |
+| 22 | DONE. Repairing the installation and updates, and describing the whole removal in the README | P1–P5 | S–M | New checks in `scripts/test-install.sh` pass for P1, P2, P3 and P5, and the README names all files that have to be deleted |
+| 23 | DONE. `bsdhop help`, a `status` that also describes a stopped machine, and README examples for the installed program | P6 | S | `bsdhop help` prints the usage and does not start the machine. `bsdhop status` shows the version, the image and the space it takes. The examples work without a build |
+| 24 | DONE. `bsdhop uninstall` | – | M | It shows what it will delete and asks first. By default it deletes only the program. With `--all`, no file of bsdhop is left, also in the directory from `--directory` |
+| 25 | DONE. `bsdhop update` | – | M | One command updates the program and the files in FreeBSD. It asks before it stops the machine, and makes a snapshot before the change |
+| 26 | DONE. `bsdhop import <name>` without an archive | – | S | The command downloads FreeBSD 15.2, checks it and creates the system |
 
 Stage 22 comes first, because `bsdhop update` will use the same steps as an update today.
 
@@ -614,6 +614,26 @@ All steps were done on 2026-12-30.
 4. Test with `scripts/test-systems.sh`
 
 The name is `copy` and not `cp`, because `bsdhop cp a b` runs cp in FreeBSD.
+
+## Stages 22–26 in steps
+
+All steps were done on 2026-12-30. The problems P1–P6 are in the section "Installation, updates and removal".
+
+1. **Stage 22, P1:** `setup --directory` with the directory that is already in use is an update. With another directory, it stops and says where FreeBSD is
+2. **Stage 22, P2 and P5:** a new file, `setup-unfinished`, exists from the beginning of an installation until its end, and holds the directory. With it, `bsdhop setup` goes on in the right place. Only an unfinished installation creates the system `freebsd`
+3. **Stage 22, P3:** `install.sh` asks the new program, before it is installed, whether the machine is running. If it is, nothing changes
+4. **Stage 22, P4, and stage 23:** the README names all files, and its examples are for the installed program. The descriptions of the tests are now in `docs/building.md`. `status` without a machine reads the settings, and still ends with the exit code 1, because scripts use it
+5. **Stage 24:** `uninstall` deletes only files from a list of names that bsdhop uses, and shows them first. The program is the last one, so an interrupted removal can be repeated
+6. **Stage 25:** `update` reads the newest version from a small file in the release, stops the machine, makes a snapshot, and runs the `install.sh` that came with the installed version
+7. **Stage 26:** `import <name>` uses the same download and checksum as `setup`, and deletes the archive at the end. It checks the name before the download
+8. Test with `scripts/test-install.sh`. It has two parts: the default directory, and a directory from `--directory`. They have 14 and 29 checks
+
+Limits of these stages:
+
+- `bsdhop update` works from the first release that has it. Its release needs the file `bsdhop-macos-arm64.version`.
+- A snapshot from `update` contains the machine, not the old program. After going back to it, `bsdhop setup` puts the files of the present program in FreeBSD.
+- `uninstall --all` finds the image that was used last and the one in the default directory. It does not know about other images. It does not delete the directory from `--directory`, because it may be the user's.
+- The full test of a download from the real servers needs a published release, so `update` was tested only with local files.
 
 ## Building and signing
 
