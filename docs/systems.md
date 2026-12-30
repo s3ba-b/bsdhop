@@ -1,6 +1,6 @@
 # Separate systems
 
-One machine can hold several FreeBSD systems, as WSL 2 holds several distributions. Each is a jail: it has its own files, programs and users, and shares the kernel and the network with the machine.
+One machine can hold several FreeBSD systems, as WSL 2 holds several distributions. Each is a jail: it has its own files, programs and users, and shares the kernel and the network with the machine. Of the devices in `/dev`, it sees only a few harmless ones, such as `null` and `random`.
 
 `bsdhop import <name>` downloads FreeBSD 15.2 (150 MB), checks it and creates a system from it:
 

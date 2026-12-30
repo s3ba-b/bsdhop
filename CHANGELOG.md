@@ -2,7 +2,11 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.6.1
+
+### Security
+
+- A system that started right after the machine could use all devices of the machine, such as its disk. `root` in such a system could read the files of other systems, or stop the machine. Now a system always gets only a few harmless devices, and does not start if this cannot be ensured. All versions before this one are affected. `bsdhop update` installs the correction.
 
 ### Fixed
 

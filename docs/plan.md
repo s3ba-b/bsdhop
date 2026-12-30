@@ -264,13 +264,45 @@ Since macOS 27, a program can implement its own virtio device (`VZCustomVirtioDe
 - The old driver `vtgpu` in the kernel hangs the start with such a device. It sends commands before it reports that it is ready (`DRIVER_OK`), and macOS gives the queues to the device only after that. `hint.vtgpu.1.disabled="1"` in `/boot/loader.conf` turns it off for the second graphics device.
 - Such a device can take part in suspending, but has to save its own state (`supportsSaveRestore`).
 
-**G2 in smaller steps** (a proposal, not started):
+**G2 in smaller steps:**
 
 | Step | What "done" looks like |
 | --- | --- |
-| G2a. Build the FreeBSD driver from pull request 517 and use it with the trial 2D device | `/dev/dri/card0` exists in the machine |
-| G2b. Run the OpenGL commands on the Mac. This needs a library such as virglrenderer, and an OpenGL implementation on macOS | The driver reports that the device offers 3D |
-| G2c. Give `/dev/dri` to a chosen system | The test from the row G2 |
+| G2a. DONE. Build the FreeBSD driver from pull request 517 and use it with the trial 2D device | `/dev/dri/card0` exists in the machine |
+| G2b. DONE as a trial. Run the OpenGL commands on the Mac. This needs a library such as virglrenderer, and an OpenGL implementation on macOS | The driver reports that the device offers 3D |
+| G2c. DONE as a trial. Give `/dev/dri` to a chosen system | The test from the row G2 |
+
+**G2a, tested on 2026-12-30** on a copy of the image. Nothing of it is in bsdhop:
+
+- The driver from pull request 517 (commit d2641c518bd3) builds without changes against the kernel sources of our snapshot (9c8d81a3524f). Only the modules `dmabuf`, `ttm`, `drm`, `linuxkpi_virtio` and `virtio` are needed.
+- With `hint.vtgpu.1.disabled="1"`, then `kldload virtio_gpu_drm` and `devctl enable vtgpu1`, the driver takes the trial device, and `/dev/dri/card0` and `/dev/dri/renderD128` appear. This worked in every start tried, and the machine shut down normally each time.
+- The driver reports `-virgl`, so there is no 3D yet. That is expected, because the trial device offers only 2D.
+- The debug kernel sometimes reports a lock order problem in `vtnet` when an IPv6 address is set. Its trace has only network functions, so it does not come from the graphics driver.
+
+**G2b, first test on 2026-12-30** on the Mac alone, without the machine. Nothing of it is in bsdhop:
+
+- virglrenderer 1.3.0 from Homebrew works on macOS 27.2.1 with Apple's own OpenGL. A small program made the OpenGL context with CGL and gave it to the library through callbacks. The library then cleared a picture and drew a triangle with shaders. The pixels read back were right, and the renderer was `Apple M1`, OpenGL 4.1.
+- The build from Homebrew has no EGL on macOS, so the program has to supply the context itself.
+- Only `libvirglrenderer` and `libepoxy` are loaded. Mesa is a dependency of the Homebrew package, but this path does not use it.
+- Apple has marked OpenGL as deprecated and stopped at version 4.1. If it disappears from macOS, the fallback is ANGLE, for example from the tap startergo/homebrew-virglrenderer (not tested).
+
+**G2b, second test on 2026-12-30**: the library connected to the trial graphics device, on a copy of the image. Nothing of it is in bsdhop:
+
+- The driver in FreeBSD reports `+virgl` and two capability sets. A small C program in FreeBSD reads the name `Apple M1` through `/dev/dri/renderD128`.
+- The same program cleared a picture and drew the triangle on the Mac's GPU. The picture read back was the same as in the test without the machine, in every run, also after two restarts.
+- OpenGL ties a context to a thread, so all calls to the library run on one thread of their own.
+- The trial waits for the GPU after every command with a fence, which is simple but slow.
+
+**G2c, tested on 2026-12-30** in a system with FreeBSD 15.2 and Mesa 26.2.2 from `pkg`, on a copy of the image. Nothing of it is in bsdhop:
+
+- `eglinfo` names the renderer `virgl (Apple M1)`. An ordinary OpenGL program with GLSL shaders drew the right picture, run by the ordinary user of the system.
+- The user has to be in the group `video`.
+- Mesa needs `/dev/pci` in addition to `/dev/dri` and `/dev/drm`. Without it, Mesa finds no graphics card, and `eglinfo` falls back to drawing on the processor. `/dev/pci` weakens the isolation of a system further, so look for a way without it before this goes into bsdhop.
+- Mesa offers only OpenGL 2.1 and OpenGL ES 3.0, although the Mac has 4.1. The probable cause is that the device reports no multisampling (`GL_MAX_SAMPLES` is 0), which OpenGL 3.0 requires. With `MESA_GL_VERSION_OVERRIDE=3.3` and `MESA_GLSL_VERSION_OVERRIDE=330`, a program for OpenGL 3.3 also drew the right picture.
+
+**Still to do before G2 is finished:** move the device into bsdhop, install the driver in the machine, add an option that gives the GPU to one system, and correct the two problems above.
+
+**To check later** (decided on 2026-12-30): the speed, several programs at once, and suspending the machine while the graphics device is in use.
 
 - Each step needs the previous one. If G3 fails, OpenGL from G2 stays.
 - Only the GPU needs macOS 27. The rest should keep working from macOS 13.

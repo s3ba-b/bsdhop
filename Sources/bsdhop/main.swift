@@ -30,7 +30,7 @@ final class MachineDelegate: NSObject, @MainActor VZVirtualMachineDelegate {
     }
 }
 
-let version = "0.6.0"
+let version = "0.6.1"
 
 let usage = """
     usage: bsdhop setup [--directory <directory>]

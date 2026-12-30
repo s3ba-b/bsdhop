@@ -120,6 +120,7 @@ Most scripts need a prepared image and a system in it, here named `test`. Some o
 | `scripts/test-alias.sh images/freebsd.raw test` | Aliases, on a temporary copy of the image | Stopped |
 | `scripts/test-idle.sh images/freebsd.raw` | Stopping an unused machine, on temporary copies of the image. Runs 4 machines at once, with 512 MB each | Stopped |
 | `scripts/test-suspend.sh images/freebsd.raw test` | Suspending, on temporary copies of the image. The screen has to stay unlocked | Stopped |
+| `scripts/test-devices.sh images/freebsd.raw` | The devices that a system sees, above all right after a start, on a temporary copy of the image | Stopped |
 | `scripts/test-disk.sh images/freebsd.raw test` | Additional disks, on temporary copies of the image | Stopped |
 | `scripts/test-install.sh`, see "Making a release" | Installing, updating and removing | Does not matter |
 

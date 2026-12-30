@@ -11,6 +11,29 @@ default_file=$root/.default
 # In each system, holds the user for commands that name none. It is a part of the
 # system, so that copies of the system have the same user.
 user_file=etc/bsdhop-user
+# The devices that a system sees, as rules for devfs. These are the devices of
+# rule set 4 of FreeBSD. That one cannot be used: a system may start before
+# FreeBSD has loaded it, and an empty set hides nothing. The first rule hides
+# everything, so a set that is not complete shows too little, not too much.
+device_set=1000
+device_rules='100 hide
+200 path null unhide
+300 path zero unhide
+400 path crypto unhide
+500 path random unhide
+600 path urandom unhide
+700 path pty[l-sL-S]* unhide
+800 path tty[l-sL-S]* unhide
+900 path ptmx unhide
+1000 path pts unhide
+1100 path pts/* unhide
+1200 path fd unhide
+1300 path fd/* unhide
+1400 path stdin unhide
+1500 path stdout unhide
+1600 path stderr unhide
+1700 path fuse unhide
+1800 path zfs unhide'
 
 fail() { echo "bsdhop: $*" >&2; exit 1; }
 
@@ -324,8 +347,20 @@ copy() {
     pack "$source" | tar -C "$new" -xpf - || fail "cannot copy $source"
 }
 
+has_device_rules() { [ "$(devfs rule -s $device_set show 2>/dev/null)" = "$device_rules" ]; }
+
+load_device_rules() {
+    has_device_rules && return
+    devfs rule -s $device_set delset 2>/dev/null
+    echo "$device_rules" | devfs rule -s $device_set add -
+    has_device_rules
+}
+
 start() {
     is_running "$1" && return
+    # Two systems may start at the same moment.
+    lockf -k /var/run/bsdhop-devices.lock "$0" load-device-rules ||
+        fail "cannot limit the devices of $1, so it does not start"
     mounts=
     for place in $(shared_places); do
         mounts="$mounts mount += \"$place $root/$1$place nullfs rw 0 0\";"
@@ -340,7 +375,7 @@ start() {
     ip6 = inherit;
     allow.raw_sockets;
     mount.devfs;
-    devfs_ruleset = 4;
+    devfs_ruleset = $device_set;
     $mounts
     exec.clean;
     exec.consolelog = "/var/log/bsdhop-$1.log";
@@ -438,6 +473,8 @@ resume)
     resume "$2" ;;
 watch-ports)
     watch_ports ;;
+load-device-rules)
+    load_device_rules ;;
 locked-start)
     start "$2" ;;
 locked-stop)
