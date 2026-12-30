@@ -50,6 +50,7 @@ The user works in separate FreeBSD systems (jails), as with distributions in WSL
 | Virtualization API | Virtualization.framework | Apple's built-in API for virtual machines |
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
+| Choice of the FreeBSD version | One machine, and its version is chosen once, during the installation: 15.2-RELEASE or the 16.0-CURRENT snapshot that is already in the releases (decided 2026-12-31, not done yet: stages 32–34) | Nobody loses the console and the GPU of 16.0, and those who want a stable version can have it. Two machines side by side would take twice the space and memory, and bsdhop handles one machine |
 | Where commands find the machine | `bsdhop start` runs the machine in the background (since stage 6; before, in its own terminal window); commands reach it through a Unix socket (decided 2026-12-29) | A new machine for each command would take more than 15 s, and two machines cannot share one disk image |
 | File sharing | virtiofs, with a driver built from code under review and our own fix (decided 2026-12-29) | Tested on this Mac and fast. NFS needs administrator rights and changes in macOS, and was not tested |
 | Port forwarding | Through the agent, over the serial port (decided 2026-12-29) | Reaches servers that listen only on 127.0.0.1 in FreeBSD, and needs neither an IP address nor macOS network permissions. It is slower than TCP to the machine (stage 5) |
@@ -67,6 +68,8 @@ The user works in separate FreeBSD systems (jails), as with distributions in WSL
 | Fix for the virtio-gpu graphics driver hang | no | no | no |
 
 Drawback of the snapshot: it is a development version, it may have bugs, and it is slower because the kernel has diagnostic checks enabled (WITNESS). The server shows only the last two snapshots, so the downloaded file is worth keeping. Fallback: 15.2-RELEASE (released 2026-12-15, supported until 2027-09-30). In that case, the ttyV0.0 port has to be added to `/etc/ttys` manually, for example through the BASIC-CLOUDINIT image and an additional configuration disk named cidata (an inference, not tested).
+
+**What has changed since that decision** (2026-12-31): commands and shells go through the agent, on a port of its own. The console is now used only to install the agent, for `bsdhop start --console` and for `machine.log`. The systems that bsdhop downloads are already FreeBSD 15.2; only the machine under them is 16.0. On the other side, the GPU driver was tested only with the 16.0 kernel.
 
 ## Windows → macOS counterparts
 
@@ -196,17 +199,36 @@ Chosen from priority 3 on 2026-12-30:
 | 30 | DONE. Suspending the machine | Multipass | L | After `bsdhop suspend`, the next command lets a server in FreeBSD go on where it was |
 | 31 | DONE. Attaching more disks | WSL 2 | M | After `bsdhop disk create`, all systems can use the new disk, and it is still there after a restart |
 
+Chosen on 2026-12-31, after a comparison with similar projects (see "Existing alternatives"), in the recommended order. Stages 32–34 are described in "Stages 32–34: a choice of the FreeBSD version". The cost is an estimate:
+
+| # | Stage | Found in | Cost | What "done" looks like |
+| --- | --- | --- | --- | --- |
+| 32 | A trial of FreeBSD 15.2 in the machine, on a copy of the image | Kestilo, MacVisor | M | It is known what works on 15.2: the installation, the shell, shared directories, suspending and the GPU. Nothing changes in bsdhop |
+| 33 | A choice of the FreeBSD version during the installation | – | L | One option of `bsdhop setup` chooses 15.2 or 16.0. The tests pass on both, and a system with 15.2 exported from one works on the other |
+| 34 | Updating FreeBSD in the machine, only for 15.2 | – | M | One command makes a snapshot, installs the fixes and restarts the machine. The shell, shared directories and all systems work after it |
+| 35 | A separate IP address for each system | jailrun, Multipass | L | Two systems use port 80 at the same time |
+| 36 | `import` from an OCI image (the format of Docker images) | Kestilo, jailmachine | M | The image `freebsd-runtime:15.2` becomes a system of bsdhop |
+| 37 | A configuration file for a system | jailrun | M | One command creates a system again, with its packages and ports. After stage 35, because the file has to describe the network too |
+
+Smaller tasks from the same comparison. They can be done at any time, also between the stages:
+
+| Task | Found in | Cost | What "done" looks like |
+| --- | --- | --- | --- |
+| Measuring the speed of the GPU | – | S | The plan has numbers for the same OpenGL test on the GPU and on the processor. The GPU is the main difference from other projects, and there is no number for it yet |
+| Installation with Homebrew | jailrun, bsdkrun, jailmachine | S | `brew install` installs bsdhop, and `bsdhop setup` then prepares FreeBSD. `bsdhop update` and `bsdhop uninstall` do not damage what Homebrew installed |
+| Automatic builds and tests on GitHub | – | S | This is S2 in "Security improvements". It also gives users a reason to trust the project |
+| A read-only option for `--share` | Cube, jailmachine | S | This is a part of S4 in "Security improvements". A system can read the directory and cannot change it |
+
 Priority 3, on request:
 
 | Function | Found in | Cost |
 | --- | --- | --- |
 | GPU, steps G1–G3 below | WSL 2 | L |
 | Starting macOS programs from FreeBSD. Needs security rules too | WSL 2 | L |
-| A separate IP address for each system | Multipass | L |
 | Windows of FreeBSD programs on the Mac. Can build on G2 | WSL 2 | L |
 | An application with windows | Multipass | L |
 
-Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, and running on Windows or Linux.
+Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, running on Windows or Linux, and an icon or a Terminal profile that opens FreeBSD (decided on 2026-12-31: typing `bsdhop` is enough).
 
 ### Installation, updates and removal
 
@@ -244,7 +266,7 @@ A list of things to improve between the stages above. It does not set the order 
 | S3 | A threat model | TCASVS V1.1.1 | S | A document says what bsdhop protects, from whom, and what it does not protect | 2026-12-29 |
 | S4 | A read-only option for `--share`, limits for resources and logs | Docker Top 10 D07 | M | A system cannot change a directory shared as read-only, or use all the memory or disk of the machine | 2026-12-29 |
 | S5 | Tests of the protocol with random data, a list of components and automatic checks of them | TCASVS V4.6.6, V2.1.5 | M | Random data does not crash either side. The list also covers the FreeBSD image and the virtiofs patches | 2026-12-29 |
-| S6 | A way to update FreeBSD in the machine. Hard, because the virtiofs modules work only with the kernel they were built for | Docker Top 10 D02 | L | An installed machine gets a newer FreeBSD and keeps its systems | 2026-12-29 |
+| S6 | A way to update FreeBSD in the machine. Planned as stage 34, only for 15.2; the 16.0 snapshot stays without fixes. Hard, because the virtiofs modules work only with the kernel they were built for | Docker Top 10 D02 | L | An installed machine gets a newer FreeBSD and keeps its systems | 2026-12-29 |
 | S7 | Safer copying of files from a system to the Mac | Path Traversal Prevention, Input Validation | S | A copy creates or replaces only the file or directory that the user named, and tests check it | 2026-12-30 |
 | S8 | Safer automatic opening of ports | Docker Top 10 D03 | S | `forward auto` never takes a port that a program on the Mac uses, and tests check it | 2026-12-30 |
 | S9 | The graphics library in a separate process with few rights | Docker Top 10 D04 | L | A bug in the library cannot reach the files of the user or stop the machine | 2026-12-30 |
@@ -345,7 +367,7 @@ What came out of it:
 - Programs also need the package `libglvnd`. Mesa alone has no `libGL` and `libEGL`.
 - The driver comes from a pull request that is not accepted yet, so its later versions may differ. We keep to commit d2641c518bd3, which also fits our snapshot of FreeBSD.
 
-**To check later** (decided on 2026-12-30): the speed, several programs at once, and suspending the machine while the graphics device is in use.
+**To check later** (decided on 2026-12-30): the speed (a task in "Next stages" since 2026-12-31), several programs at once, and suspending the machine while the graphics device is in use.
 
 - G3 is postponed, because the FreeBSD driver has no Vulkan, and the Mac would also need a translator from Vulkan to Metal, such as MoltenVK. We come back to it when a specific program needs Vulkan. OpenGL from G2 does not depend on it.
 - Only the GPU needs macOS 27. The rest should keep working from macOS 13.
@@ -825,6 +847,37 @@ bsdhop now keeps the MAC in the file `network-address` beside the settings.
 - Tried and rejected: starting the agent after the service `netif`. Each start then took 33 seconds instead of 16.
 - Test with `scripts/test-machine.sh`
 
+## Stages 32–34: a choice of the FreeBSD version
+
+Not started. Decided on 2026-12-31. The user opens a shell with `bsdhop` and works inside the system, as with `wsl`. This must stay the same on both versions.
+
+**Stage 32, the trial.** On a copy of the image, without changes in bsdhop:
+
+| Step | What is checked | If it fails |
+| --- | --- | --- |
+| 1 | The official 15.2 image boots (594 MB to download) | Only 16.0 stays |
+| 2 | The agent can be installed with one command, without manual steps in FreeBSD | Only 16.0 stays |
+| 3 | `bsdhop` opens a shell in which `vi`, Ctrl-C and changes of the window size work as today | Only 16.0 stays |
+| 4 | Shared directories and suspending | To be decided after the result |
+| 5 | The GPU | 15.2 without the GPU, which then needs 16.0 |
+
+- Step 2 is the hardest. bsdhop installs the agent by logging in on the console, and 15.2 does not have it at first. A possible way is the BASIC-CLOUDINIT image with a configuration disk (not tested).
+- Step 3: the shell does not use the console. It is not known yet whether the port of the agent works the same on 15.2, because the use of four ports comes from how 16.0 handles consoles.
+- The agent and the modules have to be built for 15.2.
+
+**Stage 33, the choice.** The name of the option is a proposal: `bsdhop setup --freebsd 15.2`.
+
+- `install.sh` already passes its options to `bsdhop setup`, so the installation stays one command.
+- The archive needs two sets of kernel modules, and the installation takes the one that fits. Today it has one.
+- `bsdhop status` shows the version of the machine.
+- The version cannot be changed in place. The user exports the systems, installs again and imports them. bsdhop refuses a change and shows these steps.
+- A system must not be newer than the machine, so a system with 16.0 does not work on 15.2.
+- Existing installations stay on 16.0. Without the option, a new one gets 16.0 too. Making 15.2 the default can be considered after stage 34.
+- With 16.0, bsdhop says that this version gets no fixes.
+- Each release has to be tested on both versions.
+
+**Stage 34, the update.** The modules are loaded only into exactly the kernel they were built for (`uname -v`). After an update of the kernel, shared directories and the GPU would stop working. According to Kestilo, modules built from its 15.2 branch work with the stock 15.2 kernel. Whether ours also work after a real update of 15.2 has to be tested before this check is changed.
+
 ## Building and signing
 
 No changes from the Linux plan. swift build signs the program ad hoc, but without the com.apple.security.virtualization entitlement. swift run may rebuild the program and remove that entitlement (checked with a test on 2026-12-29). Each build is therefore followed by signing (both are in `scripts/build.sh`, which writes `bin/bsdhop`):
@@ -874,22 +927,24 @@ Tested on this Mac:
 
 ## Existing alternatives
 
-Compared on 2026-12-29 from documentation only; none of these programs was run. "Not described" means that the documentation that was read does not mention it.
+Compared on 2026-12-29 and again on 2026-12-31, from documentation only; none of these programs was run. "Not described" means that the documentation that was read does not mention it.
 
 | Project | License | How it runs FreeBSD | What it has and bsdhop does not | Limits compared with bsdhop |
 | --- | --- | --- | --- | --- |
-| Kestilo | Apache-2.0 | Virtualization.framework, 15.2 with added drivers | Snapshots, cloning, a larger disk, a choice of processors and memory, OCI containers | The user builds the FreeBSD image. Port forwarding is not described |
-| jailrun | BSD-3-Clause | QEMU, many jails in one machine | Installation with Homebrew, a configuration file, snapshots and cloning, an IP address for each jail | Needs QEMU, Python and Ansible |
-| jailmachine | BSD-2-Clause | QEMU, 15.1 | Installation with Homebrew, Docker and Podman clients, suspending an unused machine | Needs QEMU. Jails are managed by hand with bastille |
-| bsdkrun | MIT | libkrun (Hypervisor.framework), 15.1 | Installation with Homebrew, snapshots, an application with windows, other guest systems | Sharing macOS directories works only for Linux guests |
-| Cube | Apache-2.0 | Its own program on Hypervisor.framework, 14.4 by default | A ready application, a FreeBSD desktop, snapshots | Each system is a separate machine |
-| Lima | Apache-2.0 | QEMU, experimental since version 2.1 | Installation without building | No automatic port forwarding. Directory sharing only from FreeBSD 15.1 |
-| MacVisor | paid, 30-day trial | Virtualization.framework, 15.1, needs macOS 27 | A ready application, snapshots, cloning, networks with a firewall | No shared folders |
+| Kestilo | Apache-2.0 | Virtualization.framework, 15.2 with added drivers | OCI containers, a separate machine for each system | The user builds the FreeBSD image. Port forwarding is not described |
+| jailrun | BSD-3-Clause | QEMU, many jails in one machine | Installation with Homebrew, a configuration file, snapshots of a single jail, an IP address for each jail | Needs QEMU, Python and Ansible |
+| jailmachine | BSD-2-Clause | QEMU, 15.1 | Installation with Homebrew, Docker and Podman clients, suspending an unused machine by itself | Needs QEMU. Jails are managed by hand with bastille |
+| bsdkrun | MIT | libkrun (Hypervisor.framework), 15.1 | Installation with Homebrew, an application with windows, other guest systems, a Docker engine in a Linux guest | Sharing macOS directories works only for Linux guests |
+| Cube | Apache-2.0 | Its own program on Hypervisor.framework, 14.4 by default | A ready application, a FreeBSD desktop, read-only sharing | Each system is a separate machine. No 3D acceleration |
+| Lima | Apache-2.0 | QEMU, experimental since version 2.1 | A large community | No automatic port forwarding. Directory sharing only from FreeBSD 15.1 |
+| MacVisor | paid, 30-day trial | Virtualization.framework, 15.1, needs macOS 27 | A ready application, a stable FreeBSD, networks with a firewall | No shared folders and no automatic port forwarding |
 | FreeBSD-vz | no license file | Virtualization.framework, a kernel with its own patches | Nothing found | Does almost the same as stage 1 |
 
 - Kestilo is the closest: it has the same goal, and is also written in Swift and Rust.
 - No project was found that combines many systems in one machine, a default system and an automatic start on Virtualization.framework. This is what makes bsdhop different.
-- The main weaknesses of bsdhop are the installation (stage 16) and the dependence on one snapshot of a development version.
+- OpenGL on the GPU of the Mac is the second difference. The documentation that was read does not mention 3D for FreeBSD in any of these projects, and Cube says that it has none.
+- jailrun is the closest in having many jails in one machine, but it uses QEMU.
+- The main weakness of bsdhop is the dependence on one snapshot of a development version, which gets no fixes (stages 32–34). The others are the network shared by all systems (stage 35), no OCI images (stage 36), and tests only on macOS 27. The installation, a weakness on 2026-12-29, was solved in stage 16.
 - FreeBSD-vz is good code to read, but it has no license file, so do not copy the code.
 - apple/container runs Linux containers, so it is not an alternative in this variant.
 
@@ -927,6 +982,8 @@ Similar projects (read on 2026-12-29):
 - https://github.com/hyphatech/jailrun and https://github.com/gabrielbelli/jailmachine (read the READMEs in full)
 - https://github.com/tsirysndr/bsdkrun and https://github.com/darcyliu/cube (read parts of the READMEs)
 - https://cube.neuralengine.net/ and https://lima-vm.io/docs/usage/guests/freebsd/ (read the pages)
+- Read again on 2026-12-31: large parts of the READMEs above, and the pages of Cube, Lima and MacVisor
+- https://codeberg.org/brechanbech/Kestilo/src/branch/main/images/README.md (read on 2026-12-31, the first part: how its 15.2 image and modules are built)
 
 Apple and Microsoft, read for this variant:
 
