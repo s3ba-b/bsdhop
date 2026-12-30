@@ -391,7 +391,8 @@ let consoleOutput = pingOnly
     ? FileHandle(forWritingAtPath: "/dev/null")!
     : installer?.output.fileHandleForWriting ?? FileHandle.standardOutput
 let agent = AgentClient()
-let identity = suspended?.identity ?? MachineIdentity()
+// --ping may run beside another machine, which needs an address of its own.
+let identity = suspended?.identity ?? (pingOnly ? MachineIdentity() : .remembered())
 let configuration: VZVirtualMachineConfiguration
 let machine: VZVirtualMachine
 do {

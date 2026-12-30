@@ -205,7 +205,6 @@ Priority 3, on request:
 | A separate IP address for each system | Multipass | L |
 | Windows of FreeBSD programs on the Mac. Can build on G2 | WSL 2 | L |
 | An application with windows | Multipass | L |
-| A faster network after a start, see "Slow network after a start" | – | unknown, the cause has to be found |
 
 Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, and running on Windows or Linux.
 
@@ -253,14 +252,30 @@ Since macOS 27, a program can implement its own virtio device (`VZCustomVirtioDe
 
 | # | Step | What "done" looks like | Cost |
 | --- | --- | --- | --- |
-| G1 | Test: an empty custom virtio device | `pciconf -l` in FreeBSD shows it | S |
+| G1 | DONE. Test: an empty custom virtio device | `pciconf -l` in FreeBSD shows it | S |
 | G2 | OpenGL: a graphics device in bsdhop, the driver in the machine, `/dev/dri` in a chosen system | An OpenGL test program in the system names `virgl` as the renderer, not a software one | L |
 | G3 | A trial with Vulkan | `vulkaninfo` in the system shows the Mac's GPU, and a small computation gives the right result | L, may not succeed |
+
+**G1, tested on 2026-12-30** with a separate trial program on macOS 27.2.1. Nothing of it is in bsdhop:
+
+- `pciconf -l` shows the empty device, and FreeBSD starts and stops as usual.
+- Data goes both ways. A trial random number device (type 4) got the FreeBSD driver `vtrnd`, which sent its next request only after it had read the answer to the one before.
+- A trial graphics device (type 16) answered the 2D commands of the EFI firmware, which set up a picture of 1280x800 on it.
+- The old driver `vtgpu` in the kernel hangs the start with such a device. It sends commands before it reports that it is ready (`DRIVER_OK`), and macOS gives the queues to the device only after that. `hint.vtgpu.1.disabled="1"` in `/boot/loader.conf` turns it off for the second graphics device.
+- Such a device can take part in suspending, but has to save its own state (`supportsSaveRestore`).
+
+**G2 in smaller steps** (a proposal, not started):
+
+| Step | What "done" looks like |
+| --- | --- |
+| G2a. Build the FreeBSD driver from pull request 517 and use it with the trial 2D device | `/dev/dri/card0` exists in the machine |
+| G2b. Run the OpenGL commands on the Mac. This needs a library such as virglrenderer, and an OpenGL implementation on macOS | The driver reports that the device offers 3D |
+| G2c. Give `/dev/dri` to a chosen system | The test from the row G2 |
 
 - Each step needs the previous one. If G3 fails, OpenGL from G2 stays.
 - Only the GPU needs macOS 27. The rest should keep working from macOS 13.
 - Access to the GPU weakens the isolation of a system, so it is turned on for each system separately.
-- The FreeBSD driver (drm-kmod pull request 517) is still open. Its author tested OpenGL on 16.0-CURRENT arm64 in UTM, not in Virtualization.framework. The description does not mention tests of Vulkan. A fork, VaultBSD/drm-kmod, lists Vulkan support (Venus); this was not checked.
+- The FreeBSD driver (drm-kmod pull request 517) is still open (checked on 2026-12-30). It has 2D and OpenGL (virgl), but not Vulkan. Its author tested OpenGL on 16.0-CURRENT arm64 in UTM, not in Virtualization.framework. The description does not mention tests of Vulkan. A fork, VaultBSD/drm-kmod, lists Vulkan support (Venus); this was not checked.
 - Rejected: passing Apple's Metal calls, as metal-virtio does for Linux, because its libraries would have to be ported to FreeBSD. A server on macOS that FreeBSD reaches over the network needs no driver, but gives programs in FreeBSD no GPU.
 
 ## Stage 1 in steps
@@ -719,13 +734,20 @@ All steps were done on 2026-12-30.
 
 ### Slow network after a start
 
-Postponed on 2026-12-30. FreeBSD usually gets its network address 14–24 seconds after bsdhop is ready for commands, so a command that needs the internet can fail before that. Version 0.5.0 has the same delay. After `bsdhop suspend`, the internet worked again after 6 seconds in one measurement and after 25 in another, in which the machine was suspended before it had an address.
+DONE on 2026-12-30. FreeBSD got its network address only 14–24 seconds after bsdhop was ready for commands, also in version 0.5.0.
 
-1. Find out what FreeBSD waits for: the answer of macOS with the address, or something of its own
-2. If the cause is in FreeBSD or bsdhop, fix it, and measure the time before and after
-3. If it is in macOS, let the first command wait for the network, or describe the delay
+The cause was in bsdhop. The machine had a new random network address (MAC) at each start. FreeBSD first asks for the IP address from the last time. macOS knows that IP address only together with the old MAC, and does not answer. FreeBSD waited 10 to 20 seconds, and then asked for any IP address, which macOS gave at once.
 
-Tried and rejected: starting the agent after the service `netif`. Each start then took 33 seconds instead of 16.
+bsdhop now keeps the MAC in the file `network-address` beside the settings.
+
+| Measured, seconds until FreeBSD had an address | Before | After |
+| --- | --- | --- |
+| Start | 16–24 | 4–5 |
+| Internet after `bsdhop suspend` | 6 and 25 | 5–6 |
+
+- The file belongs to the settings and not to the disk image, so that two copies of an image can run at the same time.
+- Tried and rejected: starting the agent after the service `netif`. Each start then took 33 seconds instead of 16.
+- Test with `scripts/test-machine.sh`
 
 ## Building and signing
 

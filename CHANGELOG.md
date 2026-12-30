@@ -2,6 +2,12 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- The network in FreeBSD works about 5 seconds after a start, not 15 to 25. The first start after the update is still slow.
+
 ## 0.6.0
 
 ### Added

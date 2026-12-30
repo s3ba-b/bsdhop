@@ -37,8 +37,15 @@ check "processors" 3 "$("$b" --system sysctl -n hw.ncpu </dev/null)"
 memory=$("$b" --system sysctl -n hw.physmem </dev/null)
 check "memory" yes "$([ "$memory" -gt 1400000000 ] && [ "$memory" -le 1610612736 ] && echo yes)"
 check "status" "3 1536M" "$("$b" status | awk '/^(cpus|memory):/ {print $2}' | xargs)"
+# The network address and the IP address, as soon as there is one.
+addresses() {
+    "$b" --system sh -c 'i=0; until ifconfig vtnet0 | grep -q "inet " || [ $i -gt 60 ]; do sleep 1; i=$((i + 1)); done
+        ifconfig vtnet0 | awk "/ether|inet / {print \$2}"' </dev/null 2>/dev/null | xargs
+}
+addresses=$(addresses)
 "$b" stop
 check "the same after an automatic start" 3 "$("$b" --system sysctl -n hw.ncpu </dev/null 2>/dev/null)"
+check "the machine keeps its addresses" "2 $addresses" "$(echo "$addresses" | wc -w | xargs) $(addresses)"
 
 "$b" stop
 

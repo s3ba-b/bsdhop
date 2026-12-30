@@ -74,7 +74,7 @@ enum Uninstall {
         }
         // The settings are the last ones, because they say where the image is.
         paths += [
-            CommandSocket.path, Background.logFile, home.appendingPathComponent("bsdhop.lock").path,
+            CommandSocket.path, Background.logFile, MachineIdentity.addressFile.path, home.appendingPathComponent("bsdhop.lock").path,
             // Written by the Finder.
             home.appendingPathComponent(".DS_Store").path,
             Setup.unfinishedFile.path, Settings.file.path,

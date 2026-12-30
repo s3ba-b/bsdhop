@@ -29,6 +29,25 @@ struct Resources {
 struct MachineIdentity: Codable {
     var platform = VZGenericMachineIdentifier().dataRepresentation
     var networkAddress = VZMACAddress.randomLocallyAdministered().string
+
+    static let addressFile = CommandSocket.directory.appendingPathComponent("network-address")
+
+    /// The same network address at each start. FreeBSD first asks for the IP address
+    /// from the last time, and macOS does not answer a machine that it does not know.
+    /// With a new address each time, that took 10 to 20 seconds.
+    static func remembered() -> MachineIdentity {
+        var identity = MachineIdentity()
+        if let text = try? String(contentsOf: addressFile, encoding: .utf8),
+            let address = VZMACAddress(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+            address.isUnicastAddress {
+            identity.networkAddress = address.string
+        } else {
+            // Without the file, only the network is slower.
+            try? CommandSocket.createDirectory()
+            try? Data((identity.networkAddress + "\n").utf8).write(to: addressFile, options: .atomic)
+        }
+        return identity
+    }
 }
 
 /// Builds the virtual machine that boots a FreeBSD raw disk image through EFI.

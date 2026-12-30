@@ -44,7 +44,7 @@ bsdhop suspend
 - The file is next to the disk image and usually takes less space than the memory of the machine. It holds everything that was in the memory, such as passwords. bsdhop deletes it when the machine goes on.
 - macOS does not open the file while the screen is locked. Commands then fail, and work again after you unlock the Mac.
 - If macOS cannot use the file any more, for example after an update of macOS, FreeBSD starts as after a power failure. Files that were saved stay, but programs do not go on. The reason is in `machine.log`.
-- Connections from FreeBSD to the internet can need up to half a minute to work again.
+- Connections from FreeBSD to the internet work again after about 6 seconds.
 - Suspending needs macOS 14 or later, and does not work with `--console`.
 
 ## A larger disk
