@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs in FreeBSD as root. Manages separate FreeBSD systems, each in a jail.
-# bsdhop on macOS calls it; see "Separate systems" in README.md.
+# bsdhop on macOS calls it; see docs/systems.md.
 set -u
 root=/usr/local/bsdhop
 share=/mnt/mac
