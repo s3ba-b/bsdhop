@@ -245,6 +245,8 @@ A list of things to improve between the stages above. It does not set the order 
 | S4 | A read-only option for `--share`, limits for resources and logs | Docker Top 10 D07 | M | A system cannot change a directory shared as read-only, or use all the memory or disk of the machine | 2026-12-29 |
 | S5 | Tests of the protocol with random data, a list of components and automatic checks of them | TCASVS V4.6.6, V2.1.5 | M | Random data does not crash either side. The list also covers the FreeBSD image and the virtiofs patches | 2026-12-29 |
 | S6 | A way to update FreeBSD in the machine. Hard, because the virtiofs modules work only with the kernel they were built for | Docker Top 10 D02 | L | An installed machine gets a newer FreeBSD and keeps its systems | 2026-12-29 |
+| S7 | Safer copying of files from a system to the Mac | Path Traversal Prevention, Input Validation | S | A copy creates or replaces only the file or directory that the user named, and tests check it | 2026-12-30 |
+| S8 | Safer automatic opening of ports | Docker Top 10 D03 | S | `forward auto` never takes a port that a program on the Mac uses, and tests check it | 2026-12-30 |
 
 ### GPU
 
