@@ -189,6 +189,13 @@ Chosen from priority 3 on 2026-12-30, in the recommended order. They change most
 | 28 | DONE. Access from the local network, off by default | both | M | A chosen port can be opened from another computer. All other ports stay open only to this Mac |
 | 29 | DONE. Stopping an unused machine, off by default | WSL 2 | M | With the option, the machine stops after a chosen time without commands and connections, and the next command starts it again |
 
+Chosen from priority 3 on 2026-12-30:
+
+| # | Stage | Found in | Cost | What "done" looks like |
+| --- | --- | --- | --- | --- |
+| 30 | DONE. Suspending the machine | Multipass | L | After `bsdhop suspend`, the next command lets a server in FreeBSD go on where it was |
+| 31 | DONE. Attaching more disks | WSL 2 | M | After `bsdhop disk create`, all systems can use the new disk, and it is still there after a restart |
+
 Priority 3, on request:
 
 | Function | Found in | Cost |
@@ -197,9 +204,8 @@ Priority 3, on request:
 | Starting macOS programs from FreeBSD. Needs security rules too | WSL 2 | L |
 | A separate IP address for each system | Multipass | L |
 | Windows of FreeBSD programs on the Mac. Can build on G2 | WSL 2 | L |
-| Suspending the machine | Multipass | unknown, FreeBSD has to be checked |
-| Attaching more disks | WSL 2 | M |
 | An application with windows | Multipass | L |
+| A faster network after a start, see "Slow network after a start" | – | unknown, the cause has to be found |
 
 Not planned: a separate machine for each system (one machine with many jails is the basis of this project), Linux distributions, and running on Windows or Linux.
 
@@ -607,7 +613,7 @@ All steps were done on 2026-12-29.
 3. Ask before `restore` and `remove`. `restore` prepares the old disk first and replaces the present one in the last step, so an interruption leaves one of them complete
 4. Test with `scripts/test-machine.sh`
 
-`VZVirtualMachine.saveMachineStateTo` can also save the memory of a running machine. It was not used: it needs macOS 14, and the saved memory works only with the same configuration of the machine.
+`VZVirtualMachine.saveMachineStateTo` can also save the memory of a running machine. It was not used for snapshots: it needs macOS 14, and the saved memory works only with the same configuration of the machine. Stage 30 uses it for suspending.
 
 ## Stage 21 in steps
 
@@ -677,6 +683,49 @@ Limit: a server in FreeBSD sees all connections as coming from 127.0.0.1.
 4. Test with `scripts/test-idle.sh`
 
 Limit: a server that works in the background without connections does not keep the machine running. This is why the option is off by default.
+
+## Stages 30–31 in steps
+
+All steps were done on 2026-12-30.
+
+**Stage 30, suspending:**
+
+1. Move the agent to another kind of serial port, because the one used before does not survive (see the table)
+2. Add `bsdhop suspend`. It ends all commands and connections, unmounts the shared directory, writes all files to the disk, saves the memory and stops the machine
+3. The next start restores the memory, sets the clock and mounts the shared directory again. Other commands wait until this is done
+4. Use a saved memory only once, and only if no disk has changed since then. Otherwise FreeBSD would damage its disk. If macOS refuses the memory, FreeBSD starts from the beginning
+5. Test with `scripts/test-suspend.sh`
+
+| What was found | What was done |
+| --- | --- |
+| After restoring, a port from `VZVirtioConsoleDeviceConfiguration` is gone in FreeBSD, and nothing brought it back | The agent uses a port from `VZVirtioConsoleDeviceSerialPortConfiguration`, which survives |
+| FreeBSD takes each port of that kind as a console, and writes kernel messages into the data. This cannot be turned off for one port | FreeBSD has room for 4 consoles. Two ports that lead nowhere fill it, so the agent's port is not a console |
+| With a mounted shared directory, the kernel stopped with a panic after restoring | Unmounted before, mounted again after |
+| The virtiofs driver stopped answering when the directory was mounted for the second time | Fixed in `guest/virtiofs/bsdhop.patch`: the driver turns the interrupts of its queues on again |
+| macOS answers "permission denied" when it restores a memory while the screen is locked | The saved memory stays, and the user is asked to unlock the Mac |
+
+**Stage 31, more disks:**
+
+1. Add `bsdhop disk`, `create`, `add` and `remove`. Each disk is a file. FreeBSD finds it by its name (`/dev/diskid/DISK-<name>`), not by its number, which can change
+2. Mount the disks in `/mnt/disks` before the systems start, and show them in all systems
+3. Format a disk only if its first megabyte is empty
+4. Test with `scripts/test-disk.sh`
+
+| Decision | Reason |
+| --- | --- |
+| New disks have a journal (`newfs -j`) | The machine was killed during writing, on 3 copies. Without a journal, FreeBSD could not repair the disk by itself after the first time, on all 3. With it, the disk was repaired after 5 times on each copy |
+| A damaged disk is not repaired by force | `fsck -y` may delete files, so this is the user's decision. bsdhop shows a warning with the command |
+| All systems see all disks | It is the same as with shared directories |
+
+### Slow network after a start
+
+Postponed on 2026-12-30. FreeBSD usually gets its network address 14–24 seconds after bsdhop is ready for commands, so a command that needs the internet can fail before that. Version 0.5.0 has the same delay. After `bsdhop suspend`, the internet worked again after 6 seconds in one measurement and after 25 in another, in which the machine was suspended before it had an address.
+
+1. Find out what FreeBSD waits for: the answer of macOS with the address, or something of its own
+2. If the cause is in FreeBSD or bsdhop, fix it, and measure the time before and after
+3. If it is in macOS, let the first command wait for the network, or describe the delay
+
+Tried and rejected: starting the agent after the service `netif`. Each start then took 33 seconds instead of 16.
 
 ## Building and signing
 

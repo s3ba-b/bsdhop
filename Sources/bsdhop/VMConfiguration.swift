@@ -25,19 +25,31 @@ struct Resources {
     }
 }
 
+/// What makes a machine the same one for macOS and for its network.
+struct MachineIdentity: Codable {
+    var platform = VZGenericMachineIdentifier().dataRepresentation
+    var networkAddress = VZMACAddress.randomLocallyAdministered().string
+}
+
 /// Builds the virtual machine that boots a FreeBSD raw disk image through EFI.
 ///
 /// There are no USB devices (keyboard, pointer, storage) on purpose:
 /// see "Conclusions for stage 1" in docs/plan.md.
 func makeConfiguration(
     image: URL,
+    disks: [String],
+    identity: MachineIdentity,
     shares: Shares,
     resources: Resources,
     console: (input: FileHandle, output: FileHandle),
     agent: (input: FileHandle, output: FileHandle)
 ) throws -> VZVirtualMachineConfiguration {
     let config = VZVirtualMachineConfiguration()
-    config.platform = VZGenericPlatformConfiguration()
+    let platform = VZGenericPlatformConfiguration()
+    if let identifier = VZGenericMachineIdentifier(dataRepresentation: identity.platform) {
+        platform.machineIdentifier = identifier
+    }
+    config.platform = platform
     config.cpuCount = resources.cpus
     config.memorySize = resources.memory.bytes
 
@@ -51,24 +63,31 @@ func makeConfiguration(
 
     let disk = try VZDiskImageStorageDeviceAttachment(url: image, readOnly: false)
     config.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: disk)]
+    for path in disks {
+        let attachment = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: path), readOnly: false)
+        let device = VZVirtioBlockDeviceConfiguration(attachment: attachment)
+        // FreeBSD shows the disk as /dev/diskid/DISK-<name>.
+        device.blockDeviceIdentifier = Disks.name(of: path)
+        config.storageDevices.append(device)
+    }
 
     let network = VZVirtioNetworkDeviceConfiguration()
     network.attachment = VZNATNetworkDeviceAttachment()
+    if let address = VZMACAddress(string: identity.networkAddress) { network.macAddress = address }
     config.networkDevices = [network]
 
-    // FreeBSD names the ports in this order: /dev/ttyV0.0 and /dev/ttyV1.0.
-    // Only the first one is a console. On a console, the kernel would write its
-    // messages into the middle of the agent's data.
-    config.consoleDevices = [(console, true), (agent, false)].map { port, isConsole in
-        let configuration = VZVirtioConsolePortConfiguration()
-        configuration.isConsole = isConsole
-        configuration.attachment = VZFileHandleSerialPortAttachment(
-            fileHandleForReading: port.input,
-            fileHandleForWriting: port.output
-        )
-        let device = VZVirtioConsoleDeviceConfiguration()
-        device.ports[0] = configuration
-        return device
+    // FreeBSD names the ports in this order: /dev/ttyV0.0 to /dev/ttyV3.0.
+    // It makes a console of every port of this kind. On a console, the kernel would
+    // write its messages into the middle of the agent's data. But it has room for 4
+    // consoles only: gdb, the first port, and two ports that lead nowhere. The agent's
+    // port comes too late, and the agent checks that. Ports of the other kind
+    // (VZVirtioConsoleDeviceConfiguration) disappear when a suspended machine goes on.
+    let nowhere = (Pipe().fileHandleForReading, FileHandle(forWritingAtPath: "/dev/null")!)
+    config.serialPorts = [console, nowhere, nowhere, agent].map { input, output in
+        let port = VZVirtioConsoleDeviceSerialPortConfiguration()
+        port.attachment = VZFileHandleSerialPortAttachment(
+            fileHandleForReading: input, fileHandleForWriting: output)
+        return port
     }
 
     // The boot loader needs a display, even though nothing shows it.

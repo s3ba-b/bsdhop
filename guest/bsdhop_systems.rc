@@ -1,12 +1,12 @@
 #!/bin/sh
 
 # PROVIDE: bsdhop_systems
-# REQUIRE: bsdhop_share
+# REQUIRE: bsdhop_share bsdhop_disks
 # BEFORE: bsdhop_agent
 # KEYWORD: shutdown
 
-# Stops the separate systems before the shared directory is unmounted. They
-# start with their first command, not at boot.
+# Stops the separate systems before the shared directory and the disks are
+# unmounted. They start with their first command, not at boot.
 
 . /etc/rc.subr
 

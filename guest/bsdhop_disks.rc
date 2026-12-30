@@ -1,0 +1,18 @@
+#!/bin/sh
+
+# PROVIDE: bsdhop_disks
+# REQUIRE: FILESYSTEMS
+# KEYWORD: shutdown
+
+# Mounts the disks added with `bsdhop disk` in /mnt/disks.
+
+. /etc/rc.subr
+
+name=bsdhop_disks
+rcvar=bsdhop_disks_enable
+start_cmd="/usr/local/libexec/bsdhop-system mount-disks"
+stop_cmd="/usr/local/libexec/bsdhop-system unmount-disks"
+load_rc_config $name
+: ${bsdhop_disks_enable:=NO}
+
+run_rc_command "$1"

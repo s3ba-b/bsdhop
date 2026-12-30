@@ -223,7 +223,7 @@ private final class ForwardedConnection: AgentStream {
         }
     }
 
-    func agentRestarted() { abort() }
+    func lost(_ reason: String) { abort() }
 
     /// Reads from the client, but never more than the agent accepts.
     private func readMore() {

@@ -1,5 +1,5 @@
 //! The bsdhop agent. It runs in FreeBSD and answers the macOS host over the
-//! second virtio serial port.
+//! last virtio serial port.
 //!
 //! It runs commands and opens connections for the host. The protocol is
 //! described in docs/protocol.md.
@@ -13,7 +13,9 @@ use std::process::{Command, ExitCode};
 mod frame;
 mod session;
 
-const PORT: &str = "/dev/ttyV1.0";
+/// The ports before it keep the kernel from using this one as a console, see
+/// `makeConfiguration` in VMConfiguration.swift.
+const PORT: &str = "/dev/ttyV3.0";
 
 /// FreeBSD sizes the input buffer of the port by its speed: 115200 / 5 = 23040
 /// bytes. The default speed gives only 1920 bytes, and higher ones are reduced
@@ -24,8 +26,7 @@ const SPEED: libc::speed_t = 115_200;
 ///
 /// If the port is a console, the bytes CR ~ Ctrl-B, CR ~ Ctrl-P and CR ~ Ctrl-R
 /// in the input stop, crash or restart the whole system, and any file sent to a
-/// command may contain them. `bsdhop start` does not make this port a console,
-/// so this is only a second line of defence.
+/// command may contain them.
 #[cfg(target_os = "freebsd")]
 fn disable_debugger_shortcuts() -> io::Result<()> {
     let off: libc::c_int = 0;
@@ -44,6 +45,36 @@ fn disable_debugger_shortcuts() -> io::Result<()> {
         Some(libc::ENOENT) => Ok(()),
         _ => Err(error),
     })
+}
+
+/// Refuses a port on which the kernel prints its messages. They would get into the
+/// middle of the data, and change it without any error.
+#[cfg(target_os = "freebsd")]
+fn check_not_console(path: &str) -> io::Result<()> {
+    let mut list = [0u8; 1024];
+    let mut size = list.len();
+    // SAFETY: the name is a C string, and the kernel writes at most `size` bytes.
+    check(unsafe {
+        libc::sysctlbyname(
+            c"kern.console".as_ptr(),
+            list.as_mut_ptr().cast(),
+            &raw mut size,
+            std::ptr::null(),
+            0,
+        )
+    })?;
+    let list = String::from_utf8_lossy(&list[..size]);
+    // The consoles in use come first, and all possible ones after the slash.
+    let used = list.split('/').next().unwrap_or("");
+    if used.split(',').any(|name| Some(name) == path.strip_prefix("/dev/")) {
+        return Err(io::Error::other("the kernel uses the port as a console"));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "freebsd"))]
+fn check_not_console(_: &str) -> io::Result<()> {
+    Ok(())
 }
 
 /// Tests run on macOS, which has no such shortcuts.
@@ -101,6 +132,7 @@ fn shut_down() -> io::Result<()> {
 
 fn main() -> ExitCode {
     let result = disable_debugger_shortcuts()
+        .and_then(|()| check_not_console(PORT))
         .and_then(|()| open_port(PORT))
         .and_then(|port| {
             let output = port.try_clone()?;

@@ -97,6 +97,9 @@ let usage = """
                           stop the machine after this time without commands and
                           connections, such as 30m or 2h; never if not given
                --console  stay in this terminal window and show the console
+           bsdhop suspend
+               save the memory of the machine in a file and stop it; the next
+               command lets its programs go on; open shells and connections end
            bsdhop forward [[lan:]<port> or [lan:]<macOS port>:<FreeBSD port> or auto]
            bsdhop forward --remove <macOS port> or auto
                add or remove a port without a restart, or show the ports
@@ -107,6 +110,13 @@ let usage = """
                shut it down
            bsdhop grow <size>
                make its disk larger, for example to 20G; stop the machine first
+           bsdhop disk
+           bsdhop disk create <file.raw> <size>
+           bsdhop disk add <file.raw>
+           bsdhop disk remove <name>
+               show, create, add or remove additional disks; each is a file on
+               macOS, and /mnt/disks/<name of the file> in FreeBSD; stop the
+               machine first
            bsdhop snapshot create <name>
            bsdhop snapshot list
            bsdhop snapshot restore [--yes] <name>
@@ -128,6 +138,7 @@ func failWithUsage() -> Never {
 
 var arguments = Array(CommandLine.arguments.dropFirst())
 var shares = Shares()
+var disks: [String] = []
 var forwardedPorts: [PortPair] = []
 var findsPorts = false
 var resources = Resources()
@@ -137,6 +148,21 @@ var inBackground = false
 var withConsole = false
 var installsAgent = false
 var imagePath: String?
+/// The machine goes on from here, if it was suspended.
+var suspended: Suspension?
+
+/// Takes everything except the image from an earlier start.
+@MainActor
+func use(_ settings: Settings) {
+    shares = Shares(settings.sharedDirectories)
+    disks = settings.additionalDisks
+    forwardedPorts = settings.forward.compactMap(PortPair.init)
+    findsPorts = settings.forward.contains(PortManager.automaticWord)
+    idleLimit = settings.stopAfter.flatMap(IdleLimit.init)
+    resources.cpus = settings.cpus ?? resources.cpus
+    resources.memory = settings.memory.flatMap(ByteSize.init) ?? resources.memory
+}
+
 switch arguments.first {
 case nil, "-d", "-u":
     var (name, user) = (Systems.defaultName, "")
@@ -171,6 +197,7 @@ case "uninstall":
     Uninstall.run(Array(arguments.dropFirst()))
 case "start":
     let isPlain = arguments.count == 1
+    let hasOptions = arguments.count > 1 && arguments[1].hasPrefix("--")
     while arguments.count > 1, arguments[1].hasPrefix("--") {
         if arguments[1] == "--console" || arguments[1] == Background.option {
             if arguments[1] == "--console" { withConsole = true } else { inBackground = true }
@@ -190,6 +217,8 @@ case "start":
                 log(problem)
                 exit(1)
             }
+        case Background.diskOption where inBackground:
+            disks.append(value)
         case "--forward" where value == PortManager.automaticWord:
             findsPorts = true
         case "--forward":
@@ -229,18 +258,30 @@ case "start":
     } else if let last = Settings.load() {
         imagePath = last.image
         if isPlain {
-            shares = Shares(last.sharedDirectories)
-            forwardedPorts = last.forward.compactMap(PortPair.init)
-            findsPorts = last.forward.contains(PortManager.automaticWord)
-            idleLimit = last.stopAfter.flatMap(IdleLimit.init)
-            resources.cpus = last.cpus ?? resources.cpus
-            resources.memory = last.memory.flatMap(ByteSize.init) ?? resources.memory
+            use(last)
         }
     } else {
         log("name the disk image: bsdhop start <disk-image.raw>")
         exit(2)
     }
     if inBackground { Background.beginReporting() }
+    let path = URL(fileURLWithPath: imagePath!).path
+    // Only `bsdhop disk` changes the disks.
+    if !inBackground, let last = Settings.load(), last.image == path { disks = last.additionalDisks }
+    if Suspension.exists(for: path) {
+        guard inBackground || (!hasOptions && !withConsole) else {
+            log("the machine is suspended; to let it go on: bsdhop start; to use other options, first: bsdhop stop")
+            exit(1)
+        }
+        if let suspension = Suspension.load(for: path) {
+            use(suspension.settings)
+            suspended = suspension
+        }
+    }
+    if let problem = Disks.problem(with: disks) {
+        log(problem)
+        exit(1)
+    }
     if let problem = resources.problem {
         log(problem)
         exit(2)
@@ -262,7 +303,11 @@ case "forward" where arguments.count == 2 && !arguments[1].hasPrefix("-"):
 case "forward" where arguments.count == 3 && arguments[1] == "--remove":
     CommandClient.ask(.forward, "remove \(arguments[2])")
 case "stop" where arguments.count == 1:
-    CommandClient.ask(.shutdown)
+    CommandClient.stopMachine()
+case "suspend" where arguments.count == 1:
+    CommandClient.suspendMachine()
+case "disk":
+    Disks.run(Array(arguments.dropFirst()))
 case "import" where arguments.count == 2 && !arguments[1].hasPrefix("-"):
     Systems.importDownload(name: arguments[1])
 case "import" where arguments.count == 4 && arguments[1] == "--setup":
@@ -299,7 +344,7 @@ case "remove" where arguments.count == 2:
     Systems.remove(arguments[1], isConfirmed: false)
 case "remove" where arguments.count == 3 && arguments[1] == "--yes":
     Systems.remove(arguments[2], isConfirmed: true)
-case "help", "setup", "update", "forward", "import", "export", "clone", "copy", "grow", "list", "set-default", "set-user", "stop", "status", "remove":
+case "help", "setup", "update", "forward", "import", "export", "clone", "copy", "grow", "list", "set-default", "set-user", "stop", "suspend", "status", "remove":
     failWithUsage()
 case "--system" where arguments.count == 1:
     Systems.openMachineShell()
@@ -308,6 +353,10 @@ case "--system":
 case "--ping" where arguments.count == 2:
     pingOnly = true
     imagePath = arguments[1]
+    if Suspension.exists(for: arguments[1]) {
+        log("the machine with this image is suspended; stop it first with: bsdhop stop")
+        exit(1)
+    }
 case "--" where arguments.count > 1:
     Systems.run(Array(arguments.dropFirst()), name: Systems.defaultName, user: "")
 case let word? where !word.hasPrefix("-"):
@@ -328,7 +377,8 @@ func currentSettings() -> Settings {
             ?? forwardedPorts.map(\.text) + (findsPorts ? [PortManager.automaticWord] : []),
         cpus: resources.cpus,
         memory: resources.memory.description,
-        stopAfter: idleLimit?.description)
+        stopAfter: idleLimit?.description,
+        disks: disks.isEmpty ? nil : disks)
 }
 
 /// The exit code to use when FreeBSD shuts down.
@@ -341,15 +391,20 @@ let consoleOutput = pingOnly
     ? FileHandle(forWritingAtPath: "/dev/null")!
     : installer?.output.fileHandleForWriting ?? FileHandle.standardOutput
 let agent = AgentClient()
+let identity = suspended?.identity ?? MachineIdentity()
+let configuration: VZVirtualMachineConfiguration
 let machine: VZVirtualMachine
 do {
-    machine = VZVirtualMachine(configuration: try makeConfiguration(
+    configuration = try makeConfiguration(
         image: image,
+        disks: disks,
+        identity: identity,
         shares: shares,
         resources: resources,
         console: (keyboard.fileHandleForReading, consoleOutput),
         agent: (agent.machineInput, agent.machineOutput)
-    ))
+    )
+    machine = VZVirtualMachine(configuration: configuration)
 } catch {
     log("cannot configure the machine: \(error)")
     exit(1)
@@ -400,7 +455,7 @@ var isShuttingDown = false
 /// because FreeBSD did not react to it (see stage 2 in docs/plan.md).
 @MainActor
 func shutDownMachine() {
-    guard !isShuttingDown else { return }
+    guard !isShuttingDown, !isSuspending else { return }
     isShuttingDown = true
     server?.isShuttingDown = true
     Task { @MainActor in
@@ -419,6 +474,11 @@ func stopWhenUnused(for limit: IdleLimit) async {
     agent.markUse()
     while !isShuttingDown {
         let rest = limit.duration - agent.idleTime
+        if isSuspending {
+            // If that fails, the machine goes on.
+            try? await Task.sleep(for: .seconds(1))
+            continue
+        }
         if rest <= .zero {
             log("the machine was not used for \(limit); shutting it down")
             server?.isUnused = true
@@ -426,6 +486,116 @@ func stopWhenUnused(for limit: IdleLimit) async {
         }
         try? await Task.sleep(for: rest, clock: SuspendingClock())
     }
+}
+
+/// The program in FreeBSD that manages the systems.
+let guestProgram = "/usr/local/libexec/bsdhop-system"
+var isSuspending = false
+
+/// Lets FreeBSD go on after a suspension, or after one that has failed.
+@MainActor
+func resumeGuest() async {
+    let time = String(Int(Date().timeIntervalSince1970))
+    if let problem = await GuestCommand.run([guestProgram, "resume", time], with: agent, timeout: .seconds(30)) {
+        log("cannot prepare FreeBSD after the suspension: \(problem)")
+    }
+    agent.isPreparing = false
+}
+
+/// Saves the memory of the machine and ends this process. Returns only if that is
+/// not possible, and then the machine goes on.
+@MainActor
+func suspendMachine() async -> String {
+    guard #available(macOS 14, *) else { return "suspending needs macOS 14 or later" }
+    guard !withConsole else { return "a machine started with --console cannot be suspended" }
+    guard agent.isReady else { return "FreeBSD is still starting; try again in a moment" }
+    guard !isShuttingDown, !isSuspending else { return "the machine is already stopping" }
+    do { try configuration.validateSaveRestoreSupport() } catch {
+        return "macOS cannot suspend this machine: \(error.localizedDescription)"
+    }
+    isSuspending = true
+    server?.isSuspending = true
+    var settings = currentSettings()
+    settings.image = image.path
+    ports?.setAutomatic(false)
+    log("suspending the machine")
+
+    func goOn(_ problem: String) async -> String {
+        try? Suspension.discard(for: image.path)
+        await resumeGuest()
+        ports?.setAutomatic(settings.forward.contains(PortManager.automaticWord))
+        isSuspending = false
+        server?.isSuspending = false
+        log("cannot suspend the machine: \(problem)")
+        return "cannot suspend the machine, so it goes on: \(problem)"
+    }
+
+    // Programs that use the shared directory should end before it disappears.
+    let reason = "the machine was suspended; the command has ended"
+    guard await agent.cancelAll(reason) else { return await goOn("the agent does not answer") }
+    agent.isPreparing = true
+    if let problem = await GuestCommand.run([guestProgram, "suspend"], with: agent, timeout: .seconds(60)) {
+        return await goOn(problem)
+    }
+    guard await agent.cancelAll(reason) else { return await goOn("the agent does not answer") }
+    do {
+        try await machine.pause()
+        do {
+            try await machine.saveMachineStateTo(url: Suspension.partial(for: image.path))
+        } catch {
+            try await machine.resume()
+            throw error
+        }
+    } catch {
+        return await goOn(error.localizedDescription)
+    }
+    // From here on, the memory is saved, and the disks must not change any more.
+    do {
+        try await machine.stop()
+        let states = ([image.path] + disks).map { ($0, Suspension.DiskState($0)) }
+        try Suspension(
+            settings: settings, identity: identity, lastStream: agent.lastID,
+            disks: Dictionary(uniqueKeysWithValues: states).compactMapValues { $0 }
+        ).save()
+    } catch {
+        log("cannot save the state of the machine, so it will start again: \(error.localizedDescription)")
+        try? Suspension.discard(for: image.path)
+        finish(1)
+    }
+    log("the machine is suspended")
+    finish(0)
+}
+
+/// Lets a suspended machine go on. Returns false if it has to start from the beginning.
+@MainActor
+func resumeMachine(_ suspension: Suspension) async -> Bool {
+    guard #available(macOS 14, *) else { return false }
+    guard suspension.hasSameDisks else {
+        log("a disk has changed since the machine was suspended, so its memory cannot be used")
+        return false
+    }
+    do {
+        try await machine.restoreMachineStateFrom(url: Suspension.memory(for: image.path))
+    } catch {
+        // The key for the memory is not available then, but it will be again.
+        if Suspension.isScreenLocked {
+            log("macOS does not open the saved memory while the screen is locked; unlock the Mac and try again")
+            finish(1)
+        }
+        log("macOS cannot use the memory of the suspended machine: \(error.localizedDescription)")
+        return false
+    }
+    do {
+        // The disk changes from now on, so the same memory must never be used again.
+        try Suspension.discard(for: image.path)
+        agent.lastID = suspension.lastStream
+        agent.isPreparing = true
+        try await machine.resume()
+    } catch {
+        log("cannot resume the machine: \(error.localizedDescription)")
+        finish(1)
+    }
+    return true
 }
 
 /// Boots, waits for the agent's answer, prints it and shuts down.
@@ -445,14 +615,15 @@ func ping() async {
 
 /// Accepts commands and, with --console, connects the terminal with FreeBSD.
 @MainActor
-func start() async {
+func start(isResumed: Bool) async {
     if withConsole {
         log("machine started; press Ctrl-] to stop it")
         Terminal.enterRawMode()
         input.resume()
     } else {
-        log("starting FreeBSD")
+        log(isResumed ? "resuming FreeBSD" : "starting FreeBSD")
     }
+    if isResumed, await agent.waitForAnswer(timeout: .seconds(60)) { await resumeGuest() }
     if let installer {
         if let problem = await installer.run() {
             log(problem)
@@ -467,7 +638,7 @@ func start() async {
     }
     let isReady = await agent.waitUntilReady(timeout: .seconds(60))
     if !isReady {
-        log("the agent does not answer, so commands will not work; see README.md")
+        log("the agent does not answer, so commands will not work; to install it again: bsdhop stop; bsdhop setup")
         if inBackground { log("the machine is still running; its console is in \(Background.logFile)") }
     } else if withConsole {
         log("ready for commands from another terminal window, for example: bsdhop ls /")
@@ -475,10 +646,32 @@ func start() async {
         log("ready for commands, for example: bsdhop ls /")
         log("the machine runs in the background; to shut it down: bsdhop stop")
     }
-    if isReady { saveSettings() }
+    if isReady {
+        saveSettings()
+        await checkDisks()
+    }
     // With --console, somebody works in the window.
     if isReady, !withConsole, let idleLimit { Task { @MainActor in await stopWhenUnused(for: idleLimit) } }
     Background.endReporting(isReady: isReady)
+}
+
+/// Disks that FreeBSD could not mount.
+var unusableDisks: Set<String> = []
+
+/// FreeBSD mounts the disks when it starts, but nobody sees its messages.
+@MainActor
+func checkDisks() async {
+    for disk in disks {
+        guard let problem = await problem(withDisk: disk) else { continue }
+        unusableDisks.insert(disk)
+        log(Background.warning + problem.replacingOccurrences(of: "bsdhop: ", with: ""))
+    }
+}
+
+/// Also mounts the disk, if that has become possible.
+@MainActor
+func problem(withDisk disk: String) async -> String? {
+    await GuestCommand.run([guestProgram, "check-disk", Disks.name(of: disk)], with: agent, timeout: .seconds(30))
 }
 
 @MainActor
@@ -493,7 +686,7 @@ func saveSettings() {
 /// The answer to `bsdhop status`.
 @MainActor
 func describeMachine() -> String {
-    let state = isShuttingDown ? "shutting down" : agent.isReady ? "ready for commands" : "starting"
+    let state = isShuttingDown ? "shutting down" : isSuspending ? "suspending" : agent.isReady ? "ready for commands" : "starting"
     let minutes = Int(Date().timeIntervalSince(startTime)) / 60
     var lines = [
         "state:    \(state)",
@@ -505,6 +698,7 @@ func describeMachine() -> String {
         "cpus:     \(resources.cpus)",
         "memory:   \(resources.memory)",
     ]
+    for line in Disks.describe(disks, unusable: unusableDisks) { lines.append("attached: \(line)") }
     if !withConsole, let idleLimit { lines.append("stops:    after \(idleLimit) without use") }
     for line in shares.description { lines.append("share:    \(line)") }
     for line in ports?.description ?? [] { lines.append("forward:  \(line)") }
@@ -525,8 +719,15 @@ input.setEventHandler {
 }
 
 let startTime = Date()
-server?.describe = { describeMachine() }
+server?.describe = {
+    // Somebody may have formatted or repaired the disk since the last time.
+    for disk in unusableDisks where agent.isReady && !isSuspending && !isShuttingDown {
+        if await problem(withDisk: disk) == nil { unusableDisks.remove(disk) }
+    }
+    return describeMachine()
+}
 server?.shutDown = { shutDownMachine() }
+server?.suspend = { await suspendMachine() }
 server?.forward = { request throws(PortError) in
     let answer = try ports?.perform(request) ?? ""
     // Without a request, nothing has changed.
@@ -542,22 +743,27 @@ let terminations = [SIGTERM, SIGHUP].map { number in
     signal(number, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
     source.setEventHandler {
-        MainActor.assumeIsolated { isShuttingDown ? stopMachine() : shutDownMachine() }
+        MainActor.assumeIsolated {
+            // Stopping by force now would lose data for nothing.
+            if isSuspending { return }
+            isShuttingDown ? stopMachine() : shutDownMachine()
+        }
     }
     source.resume()
     return source
 }
 
-machine.start { result in
-    MainActor.assumeIsolated {
-        if case .failure(let error) = result {
-            log("cannot start the machine: \(error)")
-            finish(1)
-        }
-        Task { @MainActor in
-            if pingOnly { await ping() } else { await start() }
-        }
+Task { @MainActor in
+    if let suspended, await resumeMachine(suspended) { return await start(isResumed: true) }
+    do {
+        // The disk is about to change, so a saved memory is useless.
+        if !pingOnly { try Suspension.discard(for: image.path) }
+        try await machine.start()
+    } catch {
+        log("cannot start the machine: \(error)")
+        finish(1)
     }
+    if pingOnly { await ping() } else { await start(isResumed: false) }
 }
 
 RunLoop.main.run()

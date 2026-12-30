@@ -52,3 +52,18 @@ index 2807f03..97f71ef 100644
 +SRCS=	vnode_if.h virtiofs_vfsops.c
  
  .include <bsd.kmod.mk>
+diff --git a/sys/dev/virtio/fs/virtio_fs.c b/sys/dev/virtio/fs/virtio_fs.c
+--- a/sys/dev/virtio/fs/virtio_fs.c
++++ b/sys/dev/virtio/fs/virtio_fs.c
+@@ -531,6 +531,11 @@ vtfs_register_cb(struct vtfs_softc *sc, vtfs_fuse_cb forget_cb,
+ 			fsq->vtfsq_cb = forget_cb;
+ 		else
+ 			fsq->vtfsq_cb = regular_cb;
++		/*
++		 * Unmounting leaves the interrupts off. Without them, a second
++		 * mount would wait forever for its first answer.
++		 */
++		virtqueue_enable_intr(fsq->vtfsq_vq);
+ 		FSQ_UNLOCK(fsq);
+ 	}
+ }

@@ -1,12 +1,14 @@
 #!/bin/sh
-# Runs in FreeBSD as root. Installs the agent, the service that mounts the shared
-# directory, and the program for separate systems with its service.
+# Runs in FreeBSD as root. Installs the agent, the services that mount the shared
+# directory and additional disks, and the program for separate systems with its
+# service.
 set -eu
 source=$(cd "$(dirname "$0")" && pwd)
 mkdir -p /usr/local/sbin /usr/local/etc/rc.d
 install -m 755 "$source/bsdhop-agent" /usr/local/sbin/bsdhop-agent
 install -m 755 "$source/bsdhop_agent.rc" /usr/local/etc/rc.d/bsdhop_agent
 install -m 755 "$source/bsdhop_share.rc" /usr/local/etc/rc.d/bsdhop_share
+install -m 755 "$source/bsdhop_disks.rc" /usr/local/etc/rc.d/bsdhop_disks
 install -m 755 "$source/bsdhop_systems.rc" /usr/local/etc/rc.d/bsdhop_systems
 mkdir -p /usr/local/libexec
 install -m 755 "$source/bsdhop-system.sh" /usr/local/libexec/bsdhop-system
@@ -16,7 +18,7 @@ if [ -f "$source/modules/kernel" ] && [ "$(cat "$source/modules/kernel")" = "$(u
     install -m 555 "$source"/modules/*.ko /usr/local/lib/bsdhop/
     install -m 644 "$source/modules/kernel" /usr/local/lib/bsdhop/kernel
 fi
-sysrc bsdhop_agent_enable=YES bsdhop_share_enable=YES bsdhop_systems_enable=YES
+sysrc bsdhop_agent_enable=YES bsdhop_share_enable=YES bsdhop_disks_enable=YES bsdhop_systems_enable=YES
 sync
 # This script may be running through the agent itself. A detached restart lets
 # it finish first; otherwise nothing would start the agent again.

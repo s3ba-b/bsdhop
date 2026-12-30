@@ -24,6 +24,7 @@ The same frames are used in two places: on the serial port between macOS and the
 | 0A | resize | to agent | New number of rows and columns, 2 bytes each, big-endian |
 | 0B | forward | from `bsdhop forward` to `bsdhop start` | Text: `add` or `remove`, a space, and a port, two ports as in `8080:80`, or `auto`. With `add`, `lan:` before a port opens it to the local network. Empty only asks for the list. The answer is like that of `status`, or `failed` |
 | 0C | use | both, between `bsdhop <command>` and `bsdhop start` | Sent before a command, empty. The answer is 1 byte: 1 if the command can follow, 0 if the machine is stopping because nobody used it. The connection then ends when the machine has stopped |
+| 0D | suspend | from `bsdhop suspend` to `bsdhop start` | Empty. The connection ends when the machine is suspended. If that is not possible, the answer is `failed`, and the machine goes on |
 | 11 | hello | from agent | Protocol version, 1 byte. Sent when the agent starts |
 | 12 | pong | from agent | Protocol version, 1 byte |
 | 13 | stdout | from agent | Output of the command |
@@ -33,6 +34,10 @@ The same frames are used in two places: on the serial port between macOS and the
 | 18 | received | from agent | Size of the frame just read, 4 bytes. Not sent for ping |
 
 The protocol version is 3. Version 2 had no `terminal` and `resize`, and version 1 had no `connect`.
+
+## The serial port
+
+The agent uses the fourth serial port, `/dev/ttyV3.0`. FreeBSD writes its kernel messages to every serial port that it takes as a console, and that would damage the frames. It has room for 4 consoles: one is taken by the debugger gdb, one by the first port, and two by ports that lead nowhere. The agent's port is therefore never a console. The agent checks this and does not start otherwise.
 
 ## Terminals
 

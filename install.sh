@@ -32,6 +32,9 @@ main() {
     if "$work/bsdhop/bin/bsdhop" status >/dev/null 2>&1; then
         fail "the machine is running, so nothing was changed; stop it with: bsdhop stop; then try again"
     fi
+    if "$work/bsdhop/bin/bsdhop" status 2>/dev/null | grep -q '^state: *suspended'; then
+        fail "the machine is suspended, so nothing was changed; stop it with: bsdhop stop; then try again"
+    fi
     [ ! -e "$prefix/lib/bsdhop" ] || mv "$prefix/lib/bsdhop" "$work/old"
     mv "$work/bsdhop" "$prefix/lib/bsdhop"
     ln -sf ../lib/bsdhop/bin/bsdhop "$prefix/bin/bsdhop"

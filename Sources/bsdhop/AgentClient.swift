@@ -4,8 +4,9 @@ import Foundation
 @MainActor
 protocol AgentStream: AnyObject {
     func received(_ frame: Frame)
-    /// The agent has started again and lost this stream.
-    func agentRestarted()
+    /// The stream ended without a last frame, for example because the agent has
+    /// started again.
+    func lost(_ reason: String)
     /// False if the stream does not keep an unused machine running.
     var countsAsUse: Bool { get }
 }
@@ -21,7 +22,11 @@ final class AgentClient {
     let machineInput: FileHandle
     let machineOutput: FileHandle
 
-    private(set) var isReady = false
+    /// The agent has answered.
+    private var hasAnswered = false
+    /// True while bsdhop still has to do something in FreeBSD before other commands.
+    var isPreparing = false
+    var isReady: Bool { hasAnswered && !isPreparing }
     /// How many times the agent has started.
     private(set) var starts = 0
     private var hasReportedVersion = false
@@ -35,7 +40,8 @@ final class AgentClient {
     private var usedStreams = 0
     /// This clock does not run while the Mac sleeps.
     private var lastUse = SuspendingClock().now
-    private var lastID: UInt32 = 0
+    /// A resumed FreeBSD may still have programs with the earlier numbers.
+    var lastID: UInt32 = 0
 
     /// FreeBSD drops input when its buffer is full, so only this many bytes
     /// may be on the way to the agent. The buffer holds 23040 bytes.
@@ -66,13 +72,22 @@ final class AgentClient {
     /// Pings every second until the agent answers. Pings sent before the agent
     /// has started are lost, so one is not enough.
     func waitUntilReady(timeout: Duration) async -> Bool {
+        await wait(timeout) { $0.isReady }
+    }
+
+    func waitForAnswer(timeout: Duration) async -> Bool {
+        await wait(timeout) { $0.hasAnswered }
+    }
+
+    private func wait(_ timeout: Duration, until isDone: (AgentClient) -> Bool) async -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
-        while !isReady, clock.now < deadline {
+        while !isDone(self), clock.now < deadline {
             write(Frame(kind: .ping))
-            try? await Task.sleep(for: .seconds(1))
+            // The answer usually comes at once, so it is not worth waiting a second.
+            for _ in 0..<20 where !isDone(self) { try? await Task.sleep(for: .milliseconds(50)) }
         }
-        return isReady
+        return isDone(self)
     }
 
     /// Registers a stream and returns its id. It is removed after `exit` or `failed`.
@@ -93,6 +108,20 @@ final class AgentClient {
     func cancel(_ id: UInt32) {
         guard streams.removeValue(forKey: id) != nil else { return }
         send(Frame(kind: .signal, id: id, payload: [UInt8(SIGHUP)]))
+    }
+
+    /// Ends all commands and connections, and waits until the agent has read that.
+    /// Returns false if it did not in 5 seconds.
+    func cancelAll(_ reason: String) async -> Bool {
+        for _ in 0..<100 {
+            for (id, stream) in streams {
+                cancel(id)
+                stream.lost(reason)
+            }
+            if queue.isEmpty, inFlight == 0 { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
     }
 
     /// Sends a frame, or queues it until the agent has read the earlier ones.
@@ -133,14 +162,14 @@ final class AgentClient {
                 return
             }
             if frame.kind == .hello { starts += 1 }
-            if frame.kind == .hello, isReady {
+            if frame.kind == .hello, hasAnswered {
                 inFlight = 0
                 queue.removeAll()
                 let lost = streams.values
                 streams.removeAll()
-                for stream in lost { stream.agentRestarted() }
+                for stream in lost { stream.lost("the agent in FreeBSD restarted; the command was lost") }
             }
-            isReady = true
+            hasAnswered = true
         case .received:
             inFlight = max(0, inFlight - frame.number)
             flush()

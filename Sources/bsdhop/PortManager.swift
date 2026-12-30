@@ -181,7 +181,7 @@ private final class PortWatcher: AgentStream {
         }
     }
 
-    func agentRestarted() { restart() }
+    func lost(_ reason: String) { restart() }
 
     private func restart() {
         id = nil

@@ -9,6 +9,8 @@ final class CommandClient: @unchecked Sendable {
 
     /// Called with the exit code before the program ends. Set before `run`.
     nonisolated(unsafe) static var whenDone: ((Int32) -> Void)?
+    /// True if the caller explains the state of the machine itself.
+    nonisolated(unsafe) static var hidesWarnings = false
 
     private let socket: Int32
     private let writeLock = NSLock()
@@ -32,9 +34,30 @@ final class CommandClient: @unchecked Sendable {
             exit(1)
         }
         let client = CommandClient(socket: socket)
-        client.isStopping = kind == .shutdown
+        client.isStopping = kind == .shutdown || kind == .suspend
         client.send(Frame(kind: kind, payload: Array(request.utf8)))
         client.receive()
+    }
+
+    /// Runs `bsdhop stop`. A suspended machine goes on first, so that FreeBSD can
+    /// save the files of its programs and shut down.
+    static func stopMachine() -> Never {
+        if !CommandSocket.isMachineRunning, let settings = Settings.load(), Suspension.exists(for: settings.image) {
+            close(startMachine())
+        }
+        ask(.shutdown)
+    }
+
+    /// Runs `bsdhop suspend`.
+    static func suspendMachine() -> Never {
+        whenDone = { code in
+            guard code == 0 else { return }
+            guard let settings = Settings.load(), Suspension.exists(for: settings.image) else {
+                fail("the machine has stopped, but it is not suspended; see \(Background.logFile)")
+            }
+            report("the machine is suspended; the next command lets it go on")
+        }
+        ask(.suspend)
     }
 
     /// Runs a command. With `inTerminal`, it gets a terminal in FreeBSD that
@@ -95,9 +118,13 @@ final class CommandClient: @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: settings.image) else {
             fail("cannot start the machine: there is no \(settings.image); is its drive connected?")
         }
-        report("starting FreeBSD; this takes about 15 seconds")
+        report(Suspension.exists(for: settings.image)
+            ? "resuming FreeBSD" : "starting FreeBSD; this takes about 15 seconds")
         var messages = ""
         _ = Background.launch(settings) { messages += $0 }
+        for line in messages.split(whereSeparator: \.isNewline) where !hidesWarnings && line.hasPrefix("bsdhop: \(Background.warning)") {
+            report(String(line.dropFirst("bsdhop: ".count)))
+        }
         // The start also fails if another command is starting the machine. Its
         // socket then appears in a moment, and `bsdhop start` lets us wait there.
         for _ in 0..<30 {
@@ -192,7 +219,7 @@ final class CommandClient: @unchecked Sendable {
         while true {
             let count = read(socket, &buffer, buffer.count)
             if count < 0, errno == EINTR { continue }
-            if count == 0, isStopping { exit(0) }
+            if count == 0, isStopping { Self.end(0) }
             guard count > 0 else { Self.fail("lost the connection to the machine") }
             for frame in decoder.push(buffer.prefix(count)) { handle(frame) }
         }

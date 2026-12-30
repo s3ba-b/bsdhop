@@ -80,7 +80,7 @@ connection)
     start --stop-after 1m --forward $port:$port --forward auto
     # In the background of FreeBSD, so that only the connection counts.
     "$b" --system daemon -f nc -l 127.0.0.1 $port </dev/null
-    sleep 1
+    "$b" --system sh -c "while ! sockstat -4lq -p $port | grep -q nc; do sleep 0.2; done" </dev/null
     sleep 80 | nc 127.0.0.1 $port
     check "an open connection keeps the machine" "ready for commands" "$(state)"
     check "after the connection, the machine stops" yes "$(wait_for stopped 120)" ;;

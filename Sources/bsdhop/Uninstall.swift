@@ -12,11 +12,12 @@ enum Uninstall {
         let withData = options.contains("--all")
         // Without its directory there is no machine, and lock() would create it.
         let home = CommandSocket.directory
-        if exists(home.path), (try? CommandSocket.lock()) == nil {
-            fail("the machine is running; stop it first with: bsdhop stop")
+        let settings = Settings.load()
+        if exists(home.path) {
+            let (lock, state) = StoppedMachine.lock(settings?.image)
+            if lock == nil { fail("the machine is \(state); stop it first with: bsdhop stop") }
         }
 
-        let settings = Settings.load()
         let data = withData ? dataFiles(settings) : []
         // Aliases do not work without the program, which is last, so that an
         // interrupted removal can be repeated.
@@ -25,6 +26,7 @@ enum Uninstall {
         for path in data + program { print("  \(path)") }
         if withData {
             if !data.isEmpty { print("All FreeBSD systems and snapshots of the machine are in these files.") }
+            for disk in settings?.additionalDisks ?? [] { print("The additional disk \(disk) stays.") }
             if let image = settings?.image, !exists(image) {
                 print("There is no \(image). If its drive is not connected, the files there will stay.")
             }
@@ -66,6 +68,7 @@ enum Uninstall {
         var paths: [String] = []
         for image in images {
             paths += ["", ".efivars", ".snapshots", ".before-grow", ".restored", ".partial"].map { image + $0 }
+            paths += Suspension.suffixes.map { image + $0 }
             let folder = URL(fileURLWithPath: image).deletingLastPathComponent()
             paths += Download.fileNames.map { folder.appendingPathComponent($0).path }
         }

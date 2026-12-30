@@ -9,9 +9,8 @@ enum DiskImage {
         }
         let path = settings.image
         // Nobody can start the machine while the file changes.
-        guard let lock = try? CommandSocket.lock() else {
-            fail("the machine is running; stop it first with: bsdhop stop")
-        }
+        let (lock, machineState) = StoppedMachine.lock(path)
+        guard let lock else { fail("the machine is \(machineState); stop it first with: bsdhop stop") }
         let image = open(path, O_RDWR)
         var state = stat()
         guard image >= 0, fstat(image, &state) == 0 else {
@@ -52,6 +51,13 @@ enum DiskImage {
         guard stat(path, &state) == 0 else { return nil }
         let taken = String(format: "%.1f GB", Double(state.st_blocks) * 512 / Double(1 << 30))
         return "\(ByteSize(bytes: UInt64(state.st_size))), takes \(taken) on the Mac"
+    }
+
+    /// The same file can have several paths, for example through a link.
+    static func isSameFile(_ first: String, _ second: String) -> Bool {
+        var (one, two) = (stat(), stat())
+        return stat(first, &one) == 0 && stat(second, &two) == 0
+            && one.st_dev == two.st_dev && one.st_ino == two.st_ino
     }
 
     /// A clone on APFS takes no time, and no space until the image changes.

@@ -2,6 +2,23 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Suspending the machine: `suspend`. Its programs go on with the next command. Needs macOS 14 or later.
+- Additional disks: `disk`, `disk create`, `disk add` and `disk remove`. They are in `/mnt/disks` in all systems.
+
+### Changed
+
+- `suspend` and `disk` are now commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- disk`.
+- The agent in FreeBSD uses another serial port. `bsdhop update` installs the new agent.
+
+### Fixed
+
+- The first command after a start could come before FreeBSD had the address 127.0.0.1, so a server started by it could fail.
+- Mounting shared directories again without a restart of FreeBSD stopped working after the first time.
+
 ## 0.5.0
 
 ### Added

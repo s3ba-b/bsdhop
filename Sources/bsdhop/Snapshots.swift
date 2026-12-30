@@ -44,6 +44,9 @@ struct Snapshots {
             // The snapshot exists when this name does.
             guard rename(partial, target) == 0 else { Self.failWithError("cannot save \(target)") }
             print("saved the machine as \(name)")
+            if !(Settings.load()?.additionalDisks ?? []).isEmpty {
+                print("the disks from `bsdhop disk` are not in the snapshot")
+            }
         }
     }
 
@@ -119,9 +122,8 @@ struct Snapshots {
 
     /// A running FreeBSD keeps a part of its files only in memory.
     private func withStoppedMachine(_ body: () -> Void) -> Never {
-        guard let lock = try? CommandSocket.lock() else {
-            Self.fail("the machine is running; stop it first with: bsdhop stop")
-        }
+        let (lock, state) = StoppedMachine.lock(image)
+        guard let lock else { Self.fail("the machine is \(state); stop it first with: bsdhop stop") }
         body()
         close(lock)
         exit(0)

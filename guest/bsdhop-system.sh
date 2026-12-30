@@ -4,6 +4,8 @@
 set -u
 root=/usr/local/bsdhop
 share=/mnt/mac
+# Each additional disk is in it, under its own name.
+disks=/mnt/disks
 # Holds the name of the system for commands that name none.
 default_file=$root/.default
 # In each system, holds the user for commands that name none. It is a part of the
@@ -183,6 +185,102 @@ grow() {
     df -h / | awk 'NR == 2 {print "the disk of the machine has " $2 "B, and " $4 "B are free"}'
 }
 
+# Prints the directories that every system can use.
+shared_places() {
+    mount -p | awk '{print $2}' | grep -xE "$share|$disks/[a-z0-9_-]+"
+}
+
+# The device of an additional disk. The disk with FreeBSD has no name there.
+disk_device() { echo "/dev/diskid/DISK-$1"; }
+
+mount_disk() { # name
+    device=$(disk_device "$1")
+    mount -p | awk '{print $2}' | grep -qx "$disks/$1" && return
+    if [ "$(fstyp "$device" 2>/dev/null)" != ufs ]; then
+        echo "bsdhop: the disk $1 has no UFS file system, so it is not mounted; in the machine, it is $device" >&2
+        return 1
+    fi
+    # Repairs the disk if the machine did not shut down properly.
+    if ! output=$(fsck_ffs -p "$device" 2>&1); then
+        echo "bsdhop: the disk $1 is damaged; repair it with: bsdhop --system fsck_ffs -y $device" >&2
+        echo "$output" >&2
+        return 1
+    fi
+    mkdir -p "$disks/$1" && mount -t ufs "$device" "$disks/$1"
+}
+
+mount_disks() {
+    for device in /dev/diskid/DISK-*; do
+        [ -c "$device" ] || continue
+        mount_disk "${device#/dev/diskid/DISK-}"
+    done
+}
+
+unmount_disks() {
+    for place in $(shared_places | grep "^$disks/"); do umount "$place" || umount -f "$place"; done
+}
+
+describe_disk() { # name
+    df -h "$disks/$1" | awk -v name="$1" 'NR == 2 {
+        print "the disk " name " is ready: " $6 " in FreeBSD, with " $4 "B free"}'
+}
+
+first_megabyte() { dd if="$1" bs=1m count=1 2>/dev/null | sha256 -q; }
+
+# Creates the file system on a new disk. Never touches a disk that holds anything.
+# With a journal, FreeBSD can repair the disk by itself after a sudden stop.
+create_disk() { # name, number of the user who may write to it
+    device=$(disk_device "$1")
+    [ -c "$device" ] || fail "FreeBSD does not see the disk $1"
+    # Partition tables and file systems start in the first megabyte. If the disk
+    # cannot be read, the checksums differ too, and nothing happens.
+    [ "$(first_megabyte "$device")" = "$(first_megabyte /dev/zero)" ] ||
+        fail "the disk $1 is not empty, so it was not formatted"
+    output=$(newfs -j "$device" 2>&1) || fail "cannot create a file system: $output"
+    mount_disk "$1" || exit 1
+    # The group staff has the same number on macOS.
+    chown "$2:20" "$disks/$1" && sync
+}
+
+# Waits until all files are on the disk, at most 5 seconds. If macOS cannot use the
+# saved memory, FreeBSD has only the disk. sync does not wait, and some changes
+# need several rounds.
+write_all() {
+    round=0 empty=0
+    while [ $round -lt 25 ] && [ $empty -lt 2 ]; do
+        sync
+        sleep 0.2
+        if [ "$(sysctl -n vfs.numdirtybuffers)" -eq 0 ]; then empty=$((empty + 1)); else empty=0; fi
+        round=$((round + 1))
+    done
+}
+
+# Prepares FreeBSD for saving its memory. After that, macOS does not know the open
+# files of the shared directory any more, and FreeBSD would crash when it used them.
+suspend() {
+    for name in $(jls name); do
+        if mount -p | awk '{print $2}' | grep -qx "$root/$name$share"; then
+            umount -f "$root/$name$share" || fail "cannot unmount $share in $name"
+        fi
+    done
+    if mount -p | awk '{print $2}' | grep -qx "$share"; then
+        umount -f "$share" || fail "cannot unmount $share"
+    fi
+    write_all
+}
+
+resume() { # the time on macOS
+    # The clock of FreeBSD stood still.
+    date -f %s "$1" >/dev/null
+    service bsdhop_share onestart
+    mount -p | awk '{print $2}' | grep -qx "$share" || return 0
+    for name in $(jls name); do
+        [ -d "$root/$name$share" ] || continue
+        mount -p | awk '{print $2}' | grep -qx "$root/$name$share" ||
+            mount -t nullfs "$share" "$root/$name$share"
+    done
+}
+
 # Prints the TCP ports that have a server on this machine, one list per line, each
 # time the list changes. Includes the servers of all systems.
 watch_ports() {
@@ -229,10 +327,10 @@ copy() {
 start() {
     is_running "$1" && return
     mounts=
-    if mount -p | awk '{print $2}' | grep -qx "$share"; then
-        mounts="mount += \"$share $root/$1$share nullfs rw 0 0\";"
-        mkdir -p "$root/$1$share"
-    fi
+    for place in $(shared_places); do
+        mounts="$mounts mount += \"$place $root/$1$place nullfs rw 0 0\";"
+        mkdir -p "$root/$1$place"
+    done
     # `jail -r` needs the same file to undo the mounts.
     cat >"/var/run/bsdhop-$1.conf" <<END
 "$1" {
@@ -324,6 +422,20 @@ remove)
     fi ;;
 grow)
     grow ;;
+create-disk) # name, number of the user
+    create_disk "$2" "$3"
+    describe_disk "$2" ;;
+check-disk)
+    mount_disk "$2" || exit 1
+    describe_disk "$2" ;;
+mount-disks)
+    mount_disks ;;
+unmount-disks)
+    unmount_disks ;;
+suspend)
+    suspend ;;
+resume)
+    resume "$2" ;;
 watch-ports)
     watch_ports ;;
 locked-start)

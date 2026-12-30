@@ -6,14 +6,17 @@ final class CommandServer {
     private let agent: AgentClient
     private let listener: any DispatchSourceRead
     var isShuttingDown = false
+    var isSuspending = false
     /// True if nobody asked for the shutdown, so a new command may start the machine again.
     var isUnused = false
     /// Describes the machine for `bsdhop status`.
-    var describe: (@MainActor () -> String)?
+    var describe: (@MainActor () async -> String)?
     /// Answers `bsdhop forward`.
     var forward: (@MainActor (String) throws(PortError) -> String)?
     /// Shuts FreeBSD down for `bsdhop stop`.
     var shutDown: (@MainActor () -> Void)?
+    /// Suspends the machine for `bsdhop suspend`. Returns only if that is not possible.
+    var suspend: (@MainActor () async -> String)?
 
     init(agent: AgentClient) throws {
         self.agent = agent
@@ -77,7 +80,7 @@ private final class CommandConnection: AgentStream {
             waiting = nil
             guard !isClosed else { return }
             guard isReady else {
-                return reply(.failed("the agent in FreeBSD does not answer; see README.md"))
+                return reply(.failed("the agent in FreeBSD does not answer; to install it again: bsdhop stop; bsdhop setup"))
             }
             for frame in frames { passToAgent(frame) }
         }
@@ -95,6 +98,9 @@ private final class CommandConnection: AgentStream {
             guard !server.isShuttingDown else {
                 return reply(.failed("FreeBSD is shutting down; try again in a moment"))
             }
+            guard !server.isSuspending else {
+                return reply(.failed("the machine is being suspended; try again in a moment"))
+            }
             guard agent.isReady else { return waitForAgent(frame) }
             let id = agent.open(self)
             self.id = id
@@ -105,8 +111,10 @@ private final class CommandConnection: AgentStream {
             agent.markUse()
             reply(Frame(kind: .use, payload: [server.isUnused ? 0 : 1]))
         case .status:
-            reply(Frame(kind: .stdout, payload: Array((server.describe?() ?? "").utf8)))
-            reply(Frame(kind: .exit, payload: [0]))
+            Task { @MainActor in
+                reply(Frame(kind: .stdout, payload: Array((await server.describe?() ?? "").utf8)))
+                reply(Frame(kind: .exit, payload: [0]))
+            }
         case .forward:
             do throws(PortError) {
                 let answer = try server.forward?(String(decoding: frame.payload, as: UTF8.self)) ?? ""
@@ -115,6 +123,13 @@ private final class CommandConnection: AgentStream {
             } catch {
                 reply(.failed(error.message, code: 1))
             }
+        case .suspend:
+            Task { @MainActor in
+                // After success, the end of this process closes the connection.
+                if let problem = await server.suspend?() { reply(.failed(problem, code: 1)) }
+            }
+        case .shutdown where server.isSuspending:
+            reply(.failed("the machine is being suspended; try again in a moment", code: 1))
         case .shutdown:
             // The answer is the end of this process, which closes the connection.
             server.shutDown?()
@@ -136,9 +151,7 @@ private final class CommandConnection: AgentStream {
 
     func received(_ frame: Frame) { reply(frame) }
 
-    func agentRestarted() {
-        reply(.failed("the agent in FreeBSD restarted; the command was lost"))
-    }
+    func lost(_ reason: String) { reply(.failed(reason)) }
 
     private func reply(_ frame: Frame) {
         var frame = frame

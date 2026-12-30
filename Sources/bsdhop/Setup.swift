@@ -22,16 +22,16 @@ enum Setup {
         guard let files = Installation.files else {
             fail("the files for FreeBSD are missing; setup works only in an installed bsdhop, see README.md")
         }
-        guard let lock = try? CommandSocket.lock() else {
-            fail("the machine is running; stop it with: bsdhop stop; then run: bsdhop setup")
-        }
-
         let known = Settings.load()
+        let (lock, state) = StoppedMachine.lock(known?.image)
+        guard let lock else {
+            fail("the machine is \(state); stop it with: bsdhop stop; then run: bsdhop setup")
+        }
         let chosen = directory.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let settings: Settings
         if let known, FileManager.default.fileExists(atPath: known.image) {
             // The command of the installation, repeated, is an update.
-            if let chosen, !isSameFile(imagePath(in: chosen), known.image) {
+            if let chosen, !DiskImage.isSameFile(imagePath(in: chosen), known.image) {
                 fail("FreeBSD is already in \(known.image); to update the files in it, run: bsdhop setup")
             }
             settings = known
@@ -72,13 +72,6 @@ enum Setup {
     }
 
     private static func imagePath(in folder: URL) -> String { folder.appendingPathComponent("freebsd.raw").path }
-
-    /// The same file can have several paths, for example through a link.
-    private static func isSameFile(_ first: String, _ second: String) -> Bool {
-        var (one, two) = (stat(), stat())
-        return stat(first, &one) == 0 && stat(second, &two) == 0
-            && one.st_dev == two.st_dev && one.st_ino == two.st_ino
-    }
 
     private static func createImage(at path: String, in folder: URL) {
         do {

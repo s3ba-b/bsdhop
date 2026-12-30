@@ -67,6 +67,8 @@ bsdhop status
 bsdhop stop
 ```
 
+`bsdhop suspend` stops it too, but its programs go on with the next command, see [Suspending](docs/machine.md#suspending).
+
 Shut FreeBSD down before you turn the Mac off or disconnect the drive with the image. It does not start by itself after you log in to macOS, only with the first command.
 
 Commands in a new system run as an ordinary user, so they cannot damage the system by accident. The user has the same name and number as you have on macOS. Work as root, for example to install programs, with `-u root`:
@@ -80,7 +82,7 @@ bsdhop -u root pkg install -y git
 | Page | What it describes |
 | --- | --- |
 | [Running commands](docs/commands.md) | Users, full-screen programs, the console, aliases |
-| [The machine](docs/machine.md) | Processors and memory, stopping an unused machine, a larger disk, snapshots, removing |
+| [The machine](docs/machine.md) | Processors and memory, stopping an unused machine, suspending, disks, snapshots, removing |
 | [Files](docs/files.md) | Sharing a directory with macOS, copying files |
 | [Forwarding ports](docs/network.md) | Opening servers from FreeBSD on macOS and in the local network |
 | [Separate systems](docs/systems.md) | Creating, exporting, cloning and removing FreeBSD systems |

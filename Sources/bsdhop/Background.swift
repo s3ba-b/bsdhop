@@ -6,6 +6,10 @@ enum Background {
     static let option = "--background"
     /// Also installs the agent through the console.
     static let installOption = "--install-agent"
+    /// Names an additional disk. People use `bsdhop disk` instead.
+    static let diskOption = "--disk"
+    /// Begins messages that people also see when a command starts the machine.
+    static let warning = "warning: "
     /// Everything FreeBSD prints on its console, and the messages of bsdhop.
     static let logFile = CommandSocket.directory.appendingPathComponent("machine.log").path
 

@@ -20,7 +20,7 @@ enum Update {
         }
         report("updating from \(version) to \(newest)")
 
-        if CommandSocket.isMachineRunning {
+        if CommandSocket.isMachineRunning || Suspension.exists(for: settings.image) {
             if !isConfirmed { confirmStop() }
             report("stopping the machine")
             guard Program.bsdhop(["stop"]) == 0 else { fail("cannot stop the machine; nothing was changed") }
