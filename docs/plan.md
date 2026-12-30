@@ -633,7 +633,7 @@ Limits of these stages:
 - `bsdhop update` works from the first release that has it. Its release needs the file `bsdhop-macos-arm64.version`.
 - A snapshot from `update` contains the machine, not the old program. After going back to it, `bsdhop setup` puts the files of the present program in FreeBSD.
 - `uninstall --all` finds the image that was used last and the one in the default directory. It does not know about other images. It does not delete the directory from `--directory`, because it may be the user's.
-- The full test of a download from the real servers needs a published release, so `update` was tested only with local files.
+- `update` was tested only with local files. **To do after the first release newer than 0.4.0:** install 0.4.0, run `bsdhop update` without `BSDHOP_RELEASE`, and check the new version, the systems and the snapshot.
 
 ## Building and signing
 
