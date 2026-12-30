@@ -22,3 +22,6 @@ images/
 *.raw
 *.raw.xz
 *.txz
+
+# Sources downloaded by build-gpu-library.sh and build-gpu-driver.sh
+/gpu-src/

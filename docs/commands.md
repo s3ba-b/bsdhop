@@ -30,7 +30,7 @@ What FreeBSD prints on its console is in `~/Library/Application Support/bsdhop/m
 
 ## Commands with the same name
 
-`help`, `setup`, `update`, `uninstall`, `alias`, `start`, `status`, `stop`, `suspend`, `forward`, `import`, `export`, `clone`, `copy`, `grow`, `disk`, `snapshot`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
+`help`, `setup`, `update`, `uninstall`, `alias`, `start`, `status`, `stop`, `suspend`, `forward`, `import`, `export`, `clone`, `copy`, `grow`, `disk`, `gpu`, `snapshot`, `list`, `set-default`, `set-user` and `remove` are commands of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- <command>`.
 
 ## Aliases
 

@@ -2,6 +2,17 @@
 
 Changes in each version of bsdhop. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- OpenGL 4.1 on the GPU of the Mac, for programs in one chosen system: `gpu`. Needs macOS 27 or later. See [Using the GPU](docs/gpu.md).
+
+### Changed
+
+- `gpu` is now a command of bsdhop. To run a FreeBSD command with such a name, write `bsdhop -- gpu`.
+- Each release also has the source code of the graphics driver, `bsdhop-gpu-driver-source.tar.gz`.
+
 ## 0.6.1
 
 ### Security

@@ -8,6 +8,8 @@ enum Background {
     static let installOption = "--install-agent"
     /// Names an additional disk. People use `bsdhop disk` instead.
     static let diskOption = "--disk"
+    /// Adds the graphics device. People use `bsdhop gpu` instead.
+    static let gpuOption = "--gpu"
     /// Begins messages that people also see when a command starts the machine.
     static let warning = "warning: "
     /// Everything FreeBSD prints on its console, and the messages of bsdhop.

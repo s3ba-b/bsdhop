@@ -22,12 +22,14 @@ mount=$(diskutil info "$efi" | sed -n 's/^ *Mount Point: *//p')
 
 # Without this, FreeBSD stops during boot: see "Conclusions for stage 1" in
 # docs/plan.md.
-setting=hint.vtgpu.0.disabled=1
-if ! grep -qsx "$setting" "$mount/efi/freebsd/loader.env"; then
-    mkdir -p "$mount/efi/freebsd"
-    echo "$setting" >>"$mount/efi/freebsd/loader.env"
-    echo "added the boot setting"
-fi
+# The second one is for the card from `bsdhop gpu`, which has a driver of its own.
+for setting in hint.vtgpu.0.disabled=1 hint.vtgpu.1.disabled=1; do
+    if ! grep -qsx "$setting" "$mount/efi/freebsd/loader.env"; then
+        mkdir -p "$mount/efi/freebsd"
+        echo "$setting" >>"$mount/efi/freebsd/loader.env"
+        echo "added the boot setting $setting"
+    fi
+done
 
 mkdir -p "$mount/bsdhop"
 cp -RX "$files"/. "$mount/bsdhop/"

@@ -102,6 +102,19 @@ scripts/build-virtiofs.sh
 bin/bsdhop stop
 ```
 
+## 7. Build the graphics driver and library
+
+They are for [`bsdhop gpu`](gpu.md). The library runs on macOS, and the driver in FreeBSD. FreeBSD compiles the driver, so the machine has to run. Step 6 comes first, because it downloads the kernel source:
+
+```sh
+scripts/build-gpu-library.sh
+bin/bsdhop start images/freebsd.raw
+scripts/build-gpu-driver.sh
+bin/bsdhop stop
+```
+
+Both scripts download the source code of other projects to `gpu-src/` and check it.
+
 ## Testing
 
 Most scripts need a prepared image and a system in it, here named `test`. Some of them start the machine themselves, and others use a running one:
@@ -121,12 +134,13 @@ Most scripts need a prepared image and a system in it, here named `test`. Some o
 | `scripts/test-idle.sh images/freebsd.raw` | Stopping an unused machine, on temporary copies of the image. Runs 4 machines at once, with 512 MB each | Stopped |
 | `scripts/test-suspend.sh images/freebsd.raw test` | Suspending, on temporary copies of the image. The screen has to stay unlocked | Stopped |
 | `scripts/test-devices.sh images/freebsd.raw` | The devices that a system sees, above all right after a start, on a temporary copy of the image | Stopped |
+| `scripts/test-gpu.sh images/freebsd.raw test` | The GPU, on a temporary copy of the image. Without Mesa in the system, it first downloads it, which can take 10 minutes | Stopped |
 | `scripts/test-disk.sh images/freebsd.raw test` | Additional disks, on temporary copies of the image | Stopped |
 | `scripts/test-install.sh`, see "Making a release" | Installing, updating and removing | Does not matter |
 
 ## Making a release
 
 1. Set the same version in `Sources/bsdhop/main.swift` and `CHANGELOG.md`.
-2. Run `scripts/package.sh`. It needs the results of steps 3 and 6, and writes the archive, its checksum and a file with the version to `dist/`.
+2. Run `scripts/package.sh`. It needs the results of steps 3, 6 and 7, and writes the archive, its checksum, a file with the version and the source code of the graphics driver to `dist/`.
 3. Run `scripts/test-install.sh <FreeBSD-16.0...raw.xz> <base.txz>`. It installs everything from local files in a temporary directory.
-4. Create a release on GitHub with all 3 files from `dist/`. `bsdhop update` does not work without the file `bsdhop-macos-arm64.version`. `install.sh` takes them from the latest release, so publish the release before the changes in `install.sh` reach the branch `main`.
+4. Create a release on GitHub with all 4 files from `dist/`. The license of the graphics driver (GPL) requires its source code, `bsdhop-gpu-driver-source.tar.gz`, in the same place. `bsdhop update` does not work without the file `bsdhop-macos-arm64.version`. `install.sh` takes them from the latest release, so publish the release before the changes in `install.sh` reach the branch `main`.

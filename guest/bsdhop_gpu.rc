@@ -1,0 +1,42 @@
+#!/bin/sh
+
+# PROVIDE: bsdhop_gpu
+# REQUIRE: FILESYSTEMS
+
+# Loads the driver for the graphics card that `bsdhop gpu` adds to the machine.
+
+. /etc/rc.subr
+
+name=bsdhop_gpu
+rcvar=bsdhop_gpu_enable
+start_cmd=bsdhop_gpu_start
+stop_cmd=:
+load_rc_config $name
+: ${bsdhop_gpu_enable:=NO}
+
+modules=/usr/local/lib/bsdhop
+
+bsdhop_gpu_start()
+{
+    # The machine always has another graphics card of the same kind, vtgpu0, which
+    # belongs to macOS.
+    devinfo -v | grep -q '[[:space:]]vtgpu1[[:space:]]' || return 0
+    [ ! -c /dev/dri/renderD128 ] || return 0
+    if [ ! -f $modules/virtio_gpu_drm.ko ]; then
+        warn "the driver for the GPU is not installed; see docs/building.md"
+        return 1
+    fi
+    if [ "$(cat $modules/kernel)" != "$(uname -v)" ]; then
+        warn "the driver for the GPU was built for another kernel"
+        return 1
+    fi
+    # The order matters.
+    for module in dmabuf drm linuxkpi_virtio virtio_gpu_drm; do
+        kldload -n $modules/$module.ko || return 1
+    done
+    # The driver in the kernel would hang the start, so a setting for the boot loader
+    # (see scripts/prepare-image.sh) turns off the card until the right driver is here.
+    devctl enable vtgpu1
+}
+
+run_rc_command "$1"

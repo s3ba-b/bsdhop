@@ -117,6 +117,10 @@ let usage = """
                show, create, add or remove additional disks; each is a file on
                macOS, and /mnt/disks/<name of the file> in FreeBSD; stop the
                machine first
+           bsdhop gpu [<name> or --off]
+               let one system draw with the GPU of the Mac (OpenGL 4.1), take
+               the GPU away, or show which system has it; needs macOS 27; stop
+               the machine first
            bsdhop snapshot create <name>
            bsdhop snapshot list
            bsdhop snapshot restore [--yes] <name>
@@ -139,6 +143,7 @@ func failWithUsage() -> Never {
 var arguments = Array(CommandLine.arguments.dropFirst())
 var shares = Shares()
 var disks: [String] = []
+var usesGPU = false
 var forwardedPorts: [PortPair] = []
 var findsPorts = false
 var resources = Resources()
@@ -156,6 +161,7 @@ var suspended: Suspension?
 func use(_ settings: Settings) {
     shares = Shares(settings.sharedDirectories)
     disks = settings.additionalDisks
+    usesGPU = settings.usesGPU
     forwardedPorts = settings.forward.compactMap(PortPair.init)
     findsPorts = settings.forward.contains(PortManager.automaticWord)
     idleLimit = settings.stopAfter.flatMap(IdleLimit.init)
@@ -206,6 +212,11 @@ case "start":
         }
         if inBackground, arguments[1] == Background.installOption {
             installsAgent = true
+            arguments.remove(at: 1)
+            continue
+        }
+        if inBackground, arguments[1] == Background.gpuOption {
+            usesGPU = true
             arguments.remove(at: 1)
             continue
         }
@@ -266,8 +277,11 @@ case "start":
     }
     if inBackground { Background.beginReporting() }
     let path = URL(fileURLWithPath: imagePath!).path
-    // Only `bsdhop disk` changes the disks.
-    if !inBackground, let last = Settings.load(), last.image == path { disks = last.additionalDisks }
+    // Only `bsdhop disk` changes the disks, and only `bsdhop gpu` the GPU.
+    if !inBackground, let last = Settings.load(), last.image == path {
+        disks = last.additionalDisks
+        usesGPU = last.usesGPU
+    }
     if Suspension.exists(for: path) {
         guard inBackground || (!hasOptions && !withConsole) else {
             log("the machine is suspended; to let it go on: bsdhop start; to use other options, first: bsdhop stop")
@@ -308,6 +322,8 @@ case "suspend" where arguments.count == 1:
     CommandClient.suspendMachine()
 case "disk":
     Disks.run(Array(arguments.dropFirst()))
+case "gpu":
+    Graphics.run(Array(arguments.dropFirst()))
 case "import" where arguments.count == 2 && !arguments[1].hasPrefix("-"):
     Systems.importDownload(name: arguments[1])
 case "import" where arguments.count == 4 && arguments[1] == "--setup":
@@ -378,7 +394,8 @@ func currentSettings() -> Settings {
         cpus: resources.cpus,
         memory: resources.memory.description,
         stopAfter: idleLimit?.description,
-        disks: disks.isEmpty ? nil : disks)
+        disks: disks.isEmpty ? nil : disks,
+        gpu: usesGPU ? true : nil)
 }
 
 /// The exit code to use when FreeBSD shuts down.
@@ -395,6 +412,7 @@ let agent = AgentClient()
 let identity = suspended?.identity ?? (pingOnly ? MachineIdentity() : .remembered())
 let configuration: VZVirtualMachineConfiguration
 let machine: VZVirtualMachine
+var gpu: (processor: String?, problem: String?) = (nil, nil)
 do {
     configuration = try makeConfiguration(
         image: image,
@@ -405,6 +423,7 @@ do {
         console: (keyboard.fileHandleForReading, consoleOutput),
         agent: (agent.machineInput, agent.machineOutput)
     )
+    if usesGPU { gpu = Graphics.add(to: configuration) }
     machine = VZVirtualMachine(configuration: configuration)
 } catch {
     log("cannot configure the machine: \(error)")
@@ -509,6 +528,9 @@ func resumeGuest() async {
 func suspendMachine() async -> String {
     guard #available(macOS 14, *) else { return "suspending needs macOS 14 or later" }
     guard !withConsole else { return "a machine started with --console cannot be suspended" }
+    guard !usesGPU else {
+        return "a machine with the GPU cannot be suspended; to remove the GPU: bsdhop stop; bsdhop gpu --off"
+    }
     guard agent.isReady else { return "FreeBSD is still starting; try again in a moment" }
     guard !isShuttingDown, !isSuspending else { return "the machine is already stopping" }
     do { try configuration.validateSaveRestoreSupport() } catch {
@@ -650,6 +672,7 @@ func start(isResumed: Bool) async {
     if isReady {
         saveSettings()
         await checkDisks()
+        await checkGPU()
     }
     // With --console, somebody works in the window.
     if isReady, !withConsole, let idleLimit { Task { @MainActor in await stopWhenUnused(for: idleLimit) } }
@@ -673,6 +696,17 @@ func checkDisks() async {
 @MainActor
 func problem(withDisk disk: String) async -> String? {
     await GuestCommand.run([guestProgram, "check-disk", Disks.name(of: disk)], with: agent, timeout: .seconds(30))
+}
+
+/// The machine also starts if the GPU does not work.
+@MainActor
+func checkGPU() async {
+    guard usesGPU else { return }
+    if gpu.problem == nil {
+        gpu.problem = await GuestCommand.run([guestProgram, "check-gpu"], with: agent, timeout: .seconds(30))
+    }
+    guard let problem = gpu.problem else { return }
+    log(Background.warning + "the GPU does not work: " + problem.replacingOccurrences(of: "bsdhop: ", with: ""))
 }
 
 @MainActor
@@ -700,6 +734,7 @@ func describeMachine() -> String {
         "memory:   \(resources.memory)",
     ]
     for line in Disks.describe(disks, unusable: unusableDisks) { lines.append("attached: \(line)") }
+    if usesGPU { lines.append("gpu:      \(gpu.problem ?? "\(gpu.processor ?? ""); see: bsdhop gpu")") }
     if !withConsole, let idleLimit { lines.append("stops:    after \(idleLimit) without use") }
     for line in shares.description { lines.append("share:    \(line)") }
     for line in ports?.description ?? [] { lines.append("forward:  \(line)") }

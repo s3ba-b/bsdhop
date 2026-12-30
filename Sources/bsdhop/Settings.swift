@@ -12,6 +12,8 @@ struct Settings: Codable {
     var memory: String?
     var stopAfter: String?
     var disks: [String]?
+    /// True if the machine has the graphics device.
+    var gpu: Bool?
 
     static let file = CommandSocket.directory.appendingPathComponent("settings.json")
 
@@ -30,6 +32,8 @@ struct Settings: Codable {
 
     var additionalDisks: [String] { disks ?? [] }
 
+    var usesGPU: Bool { gpu ?? false }
+
     /// The arguments for `bsdhop start`.
     var arguments: [String] {
         var words = sharedDirectories.flatMap { ["--share", $0] } + forward.flatMap { ["--forward", $0] }
@@ -37,6 +41,7 @@ struct Settings: Codable {
         if let memory { words += ["--memory", memory] }
         if let stopAfter { words += ["--stop-after", stopAfter] }
         words += additionalDisks.flatMap { [Background.diskOption, $0] }
+        if usesGPU { words.append(Background.gpuOption) }
         return words + [image]
     }
 }

@@ -1,0 +1,199 @@
+--- a/src/vrend/iov.c
++++ b/src/vrend/iov.c
+@@ -81,7 +81,9 @@
+     iov++;
+     iovlen--;
+   }
+-    assert(offset == 0);
++  /* The buffer must not keep old memory of this process. */
++  if (count > 0)
++    memset(buf, 0, count);
+   return read;
+ }
+ 
+@@ -109,7 +111,6 @@
+     iov++;
+     iovlen--;
+   }
+-    assert(offset == 0);
+   return written;
+ }
+ 
+@@ -137,7 +138,6 @@
+     iov++;
+     iovlen--;
+   }
+-    assert(offset == 0);
+   return read;
+ 
+ 
+--- a/src/vrend/vrend_formats.c
++++ b/src/vrend/vrend_formats.c
+@@ -651,7 +651,8 @@
+    bool is_desktop_gl = epoxy_is_desktop_gl();
+    for (int i = 0; i < VIRGL_FORMAT_MAX_EXTENDED; i++) {
+       bool function_available =
+-         (table[i].flags & VIRGL_TEXTURE_CAN_TEXTURE_STORAGE) ? enable_storage : is_desktop_gl;
++         is_desktop_gl ||
++         ((table[i].flags & VIRGL_TEXTURE_CAN_TEXTURE_STORAGE) && enable_storage);
+ 
+       if (table[i].internalformat != 0 &&
+           !(table[i].flags & VIRGL_TEXTURE_CAN_MULTISAMPLE) &&
+@@ -659,7 +660,7 @@
+          GLuint tex_id;
+          glGenTextures(1, &tex_id);
+          glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, tex_id);
+-         if (table[i].flags & VIRGL_TEXTURE_CAN_TEXTURE_STORAGE) {
++         if (enable_storage && (table[i].flags & VIRGL_TEXTURE_CAN_TEXTURE_STORAGE)) {
+             glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 2,
+                                       table[i].internalformat, 32, 32, GL_TRUE);
+          } else {
+@@ -702,7 +703,8 @@
+ }
+ 
+ 
+-unsigned vrend_renderer_query_multisample_caps(unsigned max_samples, struct virgl_caps_v2 *caps)
++unsigned vrend_renderer_query_multisample_caps(unsigned max_samples, struct virgl_caps_v2 *caps,
++                                               bool enable_storage)
+ {
+    GLuint tex;
+    GLuint fbo;
+@@ -724,7 +726,10 @@
+          continue;
+       glGenTextures(1, &tex);
+       glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, tex);
+-      glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, test_num_samples[i], GL_RGBA32F, 64, 64, GL_TRUE);
++      if (enable_storage)
++         glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, test_num_samples[i], GL_RGBA32F, 64, 64, GL_TRUE);
++      else
++         glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, test_num_samples[i], GL_RGBA32F, 64, 64, GL_TRUE);
+       status = glGetError();
+       if (status == GL_NO_ERROR) {
+          glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -8068,6 +8068,7 @@
+    }
+ 
+    bool format_can_texture_storage = has_feature(feat_texture_storage) &&
++         (args->nr_samples <= 1 || has_feature(feat_storage_multisample)) &&
+          (tex_conv_table[args->format].flags & VIRGL_TEXTURE_CAN_TEXTURE_STORAGE);
+ 
+    /* only texture 2d and 2d array can have multiple samples */
+@@ -8300,6 +8301,10 @@
+    if (flags & VIRGL_RESOURCE_FLAG_MAP_COHERENT)
+       buffer_storage_flags |= GL_MAP_COHERENT_BIT;
+ 
++   /* Without this extension, make an ordinary buffer and not one without memory. */
++   if (!has_feature(feat_arb_buffer_storage))
++      buffer_storage_flags = 0;
++
+    gr->storage_bits |= VREND_STORAGE_GL_BUFFER;
+    glGenBuffersARB(1, &gr->gl_id);
+    glBindBufferARB(gr->target, gr->gl_id);
+@@ -8349,6 +8354,11 @@
+    } else
+       glBufferData(gr->target, width, NULL, GL_STREAM_DRAW);
+ 
++   /* Drawing from a buffer without memory crashes Apple's OpenGL. */
++   GLint size = 0;
++   glGetBufferParameteriv(gr->target, GL_BUFFER_SIZE, &size);
++   if (size <= 0)
++      glBufferData(gr->target, 16, NULL, GL_STREAM_DRAW);
+    glBindBufferARB(gr->target, 0);
+ }
+ 
+@@ -8663,6 +8673,7 @@
+    struct pipe_resource *pr = &gr->base;
+ 
+    const bool format_can_texture_storage = has_feature(feat_texture_storage) &&
++        (pr->nr_samples <= 1 || has_feature(feat_storage_multisample)) &&
+         (tex_conv_table[format].flags & VIRGL_TEXTURE_CAN_TEXTURE_STORAGE);
+ 
+    if (format_can_texture_storage)
+@@ -8819,7 +8830,7 @@
+       }
+    }
+ 
+-   if (!format_can_texture_storage) {
++   if (!format_can_texture_storage && pr->nr_samples <= 1) {
+       glTexParameteri(gr->target, GL_TEXTURE_BASE_LEVEL, 0);
+       glTexParameteri(gr->target, GL_TEXTURE_MAX_LEVEL, pr->last_level);
+    }
+@@ -9107,7 +9118,7 @@
+  */
+ static uint64_t vrend_transfer_size(struct vrend_resource *vres,
+                                     const struct vrend_transfer_info *info,
+-                                    uint32_t stride, uint32_t layer_stride)
++                                    uint32_t stride, uint64_t layer_stride)
+ {
+    struct pipe_resource *pres = &vres->base;
+    struct pipe_box *box = info->box;
+@@ -9141,9 +9152,11 @@
+                              const struct vrend_transfer_info *info,
+                              const struct iovec *iov, int num_iovs)
+ {
+-   GLuint transfer_size;
+-   GLuint iovsize = vrend_get_iovec_size(iov, num_iovs);
+-   GLuint valid_stride, valid_layer_stride;
++   /* With 32 bits, large values wrap around and pass the checks below. */
++   uint64_t transfer_size;
++   uint64_t iovsize = vrend_get_iovec_size(iov, num_iovs);
++   uint64_t valid_layer_stride;
++   GLuint valid_stride;
+ 
+    /* If the transfer specifies a stride, verify that it's at least as large as
+     * the minimum required for the transfer. If no stride is specified use the
+@@ -9164,7 +9177,7 @@
+     * specified use the image layer_stride for the specified level.
+     */
+    if (info->layer_stride) {
+-      GLuint min_layer_stride = util_format_get_2d_size(res->base.format,
++      uint64_t min_layer_stride = util_format_get_2d_size(res->base.format,
+                                                         valid_stride,
+                                                         info->box->height);
+       if (info->layer_stride < min_layer_stride)
+@@ -9187,7 +9200,7 @@
+       return false;
+    if (iovsize < transfer_size)
+       return false;
+-   if (iovsize < info->offset + transfer_size)
++   if (iovsize - info->offset < transfer_size)
+       return false;
+ 
+    return true;
+@@ -12394,7 +12407,9 @@
+    if (llvmpipe_string)
+       memcpy(llvmpipe_string, "LLVMPIPE", 8);
+ 
+-   glGetFloatv(GL_ALIASED_POINT_SIZE_RANGE, range);
++   /* The core profile has no GL_ALIASED_POINT_SIZE_RANGE. */
++   glGetFloatv(gl_ver > 0 && vrend_state.use_core_profile ?
++               GL_POINT_SIZE_RANGE : GL_ALIASED_POINT_SIZE_RANGE, range);
+    caps->v2.min_aliased_point_size = range[0];
+    caps->v2.max_aliased_point_size = range[1];
+ 
+@@ -12507,8 +12522,10 @@
+          glGetIntegerv(GL_MAX_IMAGE_SAMPLES, (GLint*)&caps->v2.max_image_samples);
+    }
+ 
+-   if (has_feature(feat_storage_multisample))
+-      caps->v1.max_samples = vrend_renderer_query_multisample_caps(caps->v1.max_samples, &caps->v2);
++   if (has_feature(feat_texture_multisample) &&
++       (gl_ver > 0 || has_feature(feat_storage_multisample)))
++      caps->v1.max_samples = vrend_renderer_query_multisample_caps(caps->v1.max_samples, &caps->v2,
++                                                                   has_feature(feat_storage_multisample));
+ 
+    caps->v2.capability_bits |= VIRGL_CAP_TGSI_INVARIANT | VIRGL_CAP_SET_MIN_SAMPLES |
+                                VIRGL_CAP_TGSI_PRECISE | VIRGL_CAP_APP_TWEAK_SUPPORT;
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -600,7 +600,7 @@
+                                       enum virgl_debug_flags flag);
+ 
+ unsigned vrend_renderer_query_multisample_caps(unsigned max_samples,
+-                                               struct virgl_caps_v2 *caps);
++                                               struct virgl_caps_v2 *caps, bool enable_storage);
+ 
+ struct gl_version {
+    uint32_t major;

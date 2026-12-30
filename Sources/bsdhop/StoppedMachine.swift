@@ -22,6 +22,7 @@ enum StoppedMachine {
             lines.append("image:    \(settings.image)")
             lines.append("disk:     \(DiskImage.describe(settings.image) ?? "missing; is its drive connected?")")
             for line in Disks.describe(settings.additionalDisks) { lines.append("attached: \(line)") }
+            if settings.usesGPU { lines.append("gpu:      used; see: bsdhop gpu") }
             // For the next start.
             if let cpus = settings.cpus { lines.append("cpus:     \(cpus)") }
             if let memory = settings.memory { lines.append("memory:   \(memory)") }

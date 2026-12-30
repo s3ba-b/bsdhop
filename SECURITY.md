@@ -13,6 +13,7 @@ Give the version or commit, the steps to repeat the problem, and what an attacke
 - FreeBSD can change and delete everything in the directory given with `--share`.
 - Every system can read and change the additional disks from `bsdhop disk`, as far as the permissions of the files allow. `root` in any system can change everything on them.
 - The systems share a kernel, a network and the shared directory. Do not treat them as a safe place for programs you do not trust.
+- A system with the GPU (`bsdhop gpu`) sends commands to a graphics library that runs on macOS with your rights. Give the GPU only to a system whose programs you trust, see [Security](docs/gpu.md#security).
 - Ports opened with `--forward` are reachable only from this Mac. A port with `lan:` is reachable for everybody in the local network, and the server in FreeBSD sees these connections as local ones, from 127.0.0.1.
 - With `forward auto`, programs in FreeBSD decide which ports open on this Mac. Use it only with programs you trust.
 

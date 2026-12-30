@@ -34,6 +34,18 @@ device_rules='100 hide
 1600 path stderr unhide
 1700 path fuse unhide
 1800 path zfs unhide'
+# Holds the name of the system that may use the GPU of the Mac.
+gpu_file=$root/.gpu
+gpu_device=/dev/dri/renderD128
+# That system also sees the graphics card, but not its screen. It needs /dev/pci
+# only for reading: Mesa asks which card this is. Everybody in it may draw.
+gpu_set=1001
+gpu_rules="$device_rules
+1900 path dri unhide
+2000 path dri/renderD128 unhide mode 666
+2100 path drm unhide
+2200 path drm/128 unhide mode 666
+2300 path pci unhide"
 
 fail() { echo "bsdhop: $*" >&2; exit 1; }
 
@@ -347,19 +359,46 @@ copy() {
     pack "$source" | tar -C "$new" -xpf - || fail "cannot copy $source"
 }
 
-has_device_rules() { [ "$(devfs rule -s $device_set show 2>/dev/null)" = "$device_rules" ]; }
+has_device_rules() { [ "$(devfs rule -s "$1" show 2>/dev/null)" = "$2" ]; }
 
-load_device_rules() {
-    has_device_rules && return
-    devfs rule -s $device_set delset 2>/dev/null
-    echo "$device_rules" | devfs rule -s $device_set add -
-    has_device_rules
+load_device_rules() { # number of the set
+    rules=$device_rules
+    [ "$1" != $gpu_set ] || rules=$gpu_rules
+    has_device_rules "$1" "$rules" && return
+    devfs rule -s "$1" delset 2>/dev/null
+    echo "$rules" | devfs rule -s "$1" add -
+    has_device_rules "$1" "$rules"
+}
+
+gpu_system() { cat "$gpu_file" 2>/dev/null; }
+
+# Fails with a message if the machine has no graphics card.
+check_gpu() {
+    [ -c $gpu_device ] || fail "FreeBSD has no driver for the graphics card; see: bsdhop --system service bsdhop_gpu start"
+}
+
+# Never two systems at once, so neither the old nor the new one may be running.
+set_gpu() { # name
+    check_gpu
+    old=$(gpu_system)
+    [ "$old" != "$1" ] || { echo "$1 already has the GPU"; return; }
+    check_stopped "$1"
+    [ -z "$old" ] || check_stopped "$old"
+    echo "$1" >"$gpu_file"
+    sync
+    echo "$1 has the GPU now; for OpenGL, it needs: bsdhop -d $1 -u root pkg install -y mesa-dri mesa-libs libglvnd"
 }
 
 start() {
     is_running "$1" && return
+    set=$device_set limits=
+    if [ "$(gpu_system)" = "$1" ] && [ -c $gpu_device ]; then
+        # With this level, nobody in the system can open /dev/pci for writing, which
+        # would give control over the devices of the machine.
+        set=$gpu_set limits="securelevel = 1;"
+    fi
     # Two systems may start at the same moment.
-    lockf -k /var/run/bsdhop-devices.lock "$0" load-device-rules ||
+    lockf -k /var/run/bsdhop-devices.lock "$0" load-device-rules $set ||
         fail "cannot limit the devices of $1, so it does not start"
     mounts=
     for place in $(shared_places); do
@@ -375,7 +414,8 @@ start() {
     ip6 = inherit;
     allow.raw_sockets;
     mount.devfs;
-    devfs_ruleset = $device_set;
+    devfs_ruleset = $set;
+    $limits
     $mounts
     exec.clean;
     exec.consolelog = "/var/log/bsdhop-$1.log";
@@ -450,6 +490,8 @@ remove)
     delete "$root/$2"
     [ ! -e "$root/$2" ] || fail "cannot delete all files of $2"
     rm -f "/var/run/bsdhop-$2.conf" "/var/log/bsdhop-$2.log"
+    # Otherwise a new system with this name would get the GPU.
+    [ "$(gpu_system)" != "$2" ] || rm "$gpu_file"
     echo "removed $2"
     if [ "$(default_name)" = "$2" ]; then
         rm "$default_file"
@@ -474,7 +516,18 @@ resume)
 watch-ports)
     watch_ports ;;
 load-device-rules)
-    load_device_rules ;;
+    load_device_rules "$2" ;;
+gpu)
+    name=$(gpu_system)
+    [ -n "$name" ] || { echo "no system has the GPU; give it to one with: bsdhop gpu <name>"; exit; }
+    echo "$name has the GPU" ;;
+set-gpu)
+    check_exists "$2"
+    locked set-gpu "$2" ;;
+check-gpu)
+    check_gpu ;;
+locked-set-gpu)
+    set_gpu "$2" ;;
 locked-start)
     start "$2" ;;
 locked-stop)

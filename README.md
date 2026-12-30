@@ -86,6 +86,7 @@ bsdhop -u root pkg install -y git
 | [Files](docs/files.md) | Sharing a directory with macOS, copying files |
 | [Forwarding ports](docs/network.md) | Opening servers from FreeBSD on macOS and in the local network |
 | [Separate systems](docs/systems.md) | Creating, exporting, cloning and removing FreeBSD systems |
+| [Using the GPU](docs/gpu.md) | OpenGL for programs in one system |
 | [Building](docs/building.md) | Building bsdhop from the source code |
 
 ## Contributing
@@ -96,6 +97,6 @@ Do not report security problems in issues, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-bsdhop is under the [MIT license](LICENSE). A patch in this repository contains fragments of FreeBSD, which keep their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The disk image has its own licenses too, see `FREEBSD-IMAGE-NOTICES.txt` in its release.
+bsdhop is under the [MIT license](LICENSE). Patches in this repository contain fragments of FreeBSD and virglrenderer, which keep their own licenses. The graphics driver for FreeBSD is a separate program, partly under the GPL. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The disk image has its own licenses too, see `FREEBSD-IMAGE-NOTICES.txt` in its release.
 
 FreeBSD is a registered trademark of the FreeBSD Foundation. bsdhop is not affiliated with, sponsored by or endorsed by the FreeBSD Project or the FreeBSD Foundation.

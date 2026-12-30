@@ -247,6 +247,7 @@ A list of things to improve between the stages above. It does not set the order 
 | S6 | A way to update FreeBSD in the machine. Hard, because the virtiofs modules work only with the kernel they were built for | Docker Top 10 D02 | L | An installed machine gets a newer FreeBSD and keeps its systems | 2026-12-29 |
 | S7 | Safer copying of files from a system to the Mac | Path Traversal Prevention, Input Validation | S | A copy creates or replaces only the file or directory that the user named, and tests check it | 2026-12-30 |
 | S8 | Safer automatic opening of ports | Docker Top 10 D03 | S | `forward auto` never takes a port that a program on the Mac uses, and tests check it | 2026-12-30 |
+| S9 | The graphics library in a separate process with few rights | Docker Top 10 D04 | L | A bug in the library cannot reach the files of the user or stop the machine | 2026-12-30 |
 
 ### GPU
 
@@ -255,8 +256,8 @@ Since macOS 27, a program can implement its own virtio device (`VZCustomVirtioDe
 | # | Step | What "done" looks like | Cost |
 | --- | --- | --- | --- |
 | G1 | DONE. Test: an empty custom virtio device | `pciconf -l` in FreeBSD shows it | S |
-| G2 | OpenGL: a graphics device in bsdhop, the driver in the machine, `/dev/dri` in a chosen system | An OpenGL test program in the system names `virgl` as the renderer, not a software one | L |
-| G3 | A trial with Vulkan | `vulkaninfo` in the system shows the Mac's GPU, and a small computation gives the right result | L, may not succeed |
+| G2 | DONE. OpenGL: a graphics device in bsdhop, the driver in the machine, `/dev/dri` in a chosen system | An OpenGL test program in the system names `virgl` as the renderer, not a software one | L |
+| G3 | POSTPONED on 2026-12-30. A trial with Vulkan | `vulkaninfo` in the system shows the Mac's GPU, and a small computation gives the right result | L, may not succeed |
 
 **G1, tested on 2026-12-30** with a separate trial program on macOS 27.2.1. Nothing of it is in bsdhop:
 
@@ -298,18 +299,59 @@ Since macOS 27, a program can implement its own virtio device (`VZCustomVirtioDe
 **G2c, tested on 2026-12-30** in a system with FreeBSD 15.2 and Mesa 26.2.2 from `pkg`, on a copy of the image. Nothing of it is in bsdhop:
 
 - `eglinfo` names the renderer `virgl (Apple M1)`. An ordinary OpenGL program with GLSL shaders drew the right picture, run by the ordinary user of the system.
-- The user has to be in the group `video`.
-- Mesa needs `/dev/pci` in addition to `/dev/dri` and `/dev/drm`. Without it, Mesa finds no graphics card, and `eglinfo` falls back to drawing on the processor. `/dev/pci` weakens the isolation of a system further, so look for a way without it before this goes into bsdhop.
-- Mesa offers only OpenGL 2.1 and OpenGL ES 3.0, although the Mac has 4.1. The probable cause is that the device reports no multisampling (`GL_MAX_SAMPLES` is 0), which OpenGL 3.0 requires. With `MESA_GL_VERSION_OVERRIDE=3.3` and `MESA_GLSL_VERSION_OVERRIDE=330`, a program for OpenGL 3.3 also drew the right picture.
+- The user has to be in the group `video`, unless the rule for the device sets the mode 0666. With such a rule in the system, a user outside the group drew the same pictures. The mode in the machine itself does not change.
+- Mesa needs `/dev/pci` in addition to `/dev/dri` and `/dev/drm`. Without it, Mesa finds no graphics card, and `eglinfo` falls back to drawing on the processor.
+- **`/dev/pci` can be given safely.** libdrm opens it only for reading, to ask which card has a given address. Writing is the dangerous part. With `securelevel = 1` in the settings of the jail, the kernel refuses to open it for writing, and `root` in the system cannot lower the level. A test program in the system confirmed both. Reading registers and memory of devices was also refused. The system can still see the list of PCI devices of the machine.
+- With this level, Mesa drew as before, also after the system had started with it. `pkg`, adding a user, restarting a service, `su` and `ping` worked.
+- `/dev/dri/renderD128` is enough. `card0`, which controls the screen, is not needed.
+- So a system with the GPU needs a rule set of its own: the usual devices, `dri/renderD128`, `drm/128` and `pci`.
+- At first Mesa offered only OpenGL 2.1, although the Mac has 4.1. **Solved with a small patch to virglrenderer 1.3.0**, and Mesa now offers OpenGL 4.1 and OpenGL ES 3.0. The cause was in two places of virglrenderer:
+  - Apple's OpenGL has `glTexStorage2D`, but not `glTexStorage2DMultisample`. virglrenderer then reported 1 of 91 formats as fit for multisampling, and OpenGL 3.0 requires multisampling. The patch uses `glTexImage2DMultisample` there, which Apple has. Now 61 formats are reported.
+  - virglrenderer asks for `GL_ALIASED_POINT_SIZE_RANGE`, which the core profile does not have. The error left behind spoiled the test for 4 samples. The patch asks for `GL_POINT_SIZE_RANGE`.
+- With the patch, a program in the system drew a triangle with smoothed edges (4 samples), both through a renderbuffer and through a texture: 409 mixed pixels on the edges, none without smoothing. The earlier programs drew the same picture as before.
+- The consequence: bsdhop cannot use virglrenderer from Homebrew as it is. It needs its own build with the patch (MIT license, about 40 files in C), or the patch has to be accepted by the authors first.
 
-**Still to do before G2 is finished:** move the device into bsdhop, install the driver in the machine, add an option that gives the GPU to one system, and correct the two problems above.
+**The rest of G2, moving it into bsdhop**, done on 2026-12-30. [Using the GPU](gpu.md) describes the result:
+
+| Step | What changes | What "done" looks like | Cost |
+| --- | --- | --- | --- |
+| G2d. DONE. The library | `scripts/build-gpu-library.sh` downloads virglrenderer 1.3.0 and libepoxy, checks their SHA-256, adds our patch from `gpu/virglrenderer.patch`, and builds one file, `libbsdhop-gpu.dylib` | The library needs nothing from Homebrew, and reports 4 samples and 61 formats on the Mac | M |
+| G2e. DONE. The device | The trial device is rewritten in Swift, with checks of all sizes and numbers that come from FreeBSD. bsdhop loads the library only when a system has the GPU | The trial programs draw the same pictures as before. Wrong commands from FreeBSD get an error and do not stop the machine | L |
+| G2f. DONE. The driver | `scripts/build-gpu-driver.sh` builds the modules in FreeBSD, like `build-virtiofs.sh`. The new service `bsdhop_gpu` loads them before the systems start, only if the device is there and the kernel is the right one. `prepare-image.sh` adds `hint.vtgpu.1.disabled=1` | After `bsdhop update`, an older image has `/dev/dri/renderD128`. Without the GPU, the machine starts as before | M |
+| G2g. DONE. The command | `bsdhop gpu <system>` gives the GPU to one system, `bsdhop gpu --off` takes it away, and `bsdhop gpu` shows who has it. That system gets its own rule set and `securelevel = 1` | A test program in the chosen system names `virgl`. Another system sees no `dri`, `drm` or `pci` | M |
+| G2h. DONE. Tests, licenses, documentation | `scripts/test-gpu.sh`, the notices and sources in the release, a page in `docs/` | All tests pass, also the old ones, and the archive from `package.sh` works on an installation without Homebrew | M |
+
+The order matters: each step can be tested with the trial version of the next ones.
+
+| Decision proposed | Reason |
+| --- | --- |
+| A library in a separate file, loaded only when needed | The rest of bsdhop keeps working on macOS 13. The GPU needs macOS 27 |
+| The GPU is off by default, and only one system has it | The library reads commands that come from the system. A bug in it could stop the machine, or be used to run code on the Mac with the rights of the user (see S9) |
+| The choice is kept in FreeBSD in `/usr/local/bsdhop/.gpu`, and the settings on the Mac hold only whether the device is there | `bsdhop remove` deletes the choice together with the system, so a new system with the same name does not get the GPU. Clones do not get it either |
+| A change of the GPU needs a restart of the machine, if the device was not there | A device cannot be added to a running machine in the current code. `bsdhop gpu` says so, and does not stop the machine by itself |
+| `bsdhop suspend` refuses to work while the device is there | The state of the device is not saved yet (see "To check later") |
+| The driver is published together with its source code | At least 7 of the files that the modules are compiled from are only under GPL-2.0 or later versions of it. Those who publish such modules have to offer their source too. bsdhop itself stays under the MIT license, because the driver is a separate program. This is our reading, not legal advice |
+| The module `ttm` is left out | The driver runs without it. The other 4 modules have 1.2 MB together |
+
+What came out of it:
+
+- `hint.vtgpu.1.disabled=1` also works from `loader.env`, so `/boot/loader.conf` does not change.
+- The card that macOS always adds has the same class and number as ours. The service `bsdhop_gpu` therefore looks for the device `vtgpu1`, which exists only with the GPU. An earlier version loaded the driver in every machine.
+- libepoxy builds as simply as virglrenderer. The library has 0.6 MB and needs nothing from Homebrew.
+- The device was tested with damaged commands on the Mac, without the machine: the 130 commands that the test programs send, changed at random and played again in 990 runs, and 72,000 random ones. The library was built with a tool that finds memory errors (AddressSanitizer). None was found in virglrenderer, but two ways to stop the whole program were. The patch corrects both:
+  - A copy larger than the memory given for it failed a check that ends the program. The sizes were counted in 32 bits, so a large value could look small.
+  - Drawing from a buffer without memory crashes Apple's OpenGL. Such a buffer now always gets some. Reading past the end of an ordinary buffer is safe, it gives zeros.
+- This test is not a script in the repository yet. It belongs to S5.
+- Programs also need the package `libglvnd`. Mesa alone has no `libGL` and `libEGL`.
+- The driver comes from a pull request that is not accepted yet, so its later versions may differ. We keep to commit d2641c518bd3, which also fits our snapshot of FreeBSD.
 
 **To check later** (decided on 2026-12-30): the speed, several programs at once, and suspending the machine while the graphics device is in use.
 
-- Each step needs the previous one. If G3 fails, OpenGL from G2 stays.
+- G3 is postponed, because the FreeBSD driver has no Vulkan, and the Mac would also need a translator from Vulkan to Metal, such as MoltenVK. We come back to it when a specific program needs Vulkan. OpenGL from G2 does not depend on it.
 - Only the GPU needs macOS 27. The rest should keep working from macOS 13.
 - Access to the GPU weakens the isolation of a system, so it is turned on for each system separately.
 - The FreeBSD driver (drm-kmod pull request 517) is still open (checked on 2026-12-30). It has 2D and OpenGL (virgl), but not Vulkan. Its author tested OpenGL on 16.0-CURRENT arm64 in UTM, not in Virtualization.framework. The description does not mention tests of Vulkan. A fork, VaultBSD/drm-kmod, lists Vulkan support (Venus); this was not checked.
+- Rejected on 2026-12-30: ANGLE, which runs OpenGL ES on Metal, in place of Apple's OpenGL. It does not have the whole OpenGL, only OpenGL ES. Known risk: Apple has marked its OpenGL as deprecated, so it may disappear one day.
 - Rejected: passing Apple's Metal calls, as metal-virtio does for Linux, because its libraries would have to be ported to FreeBSD. A server on macOS that FreeBSD reaches over the network needs no driver, but gives programs in FreeBSD no GPU.
 
 ## Stage 1 in steps
