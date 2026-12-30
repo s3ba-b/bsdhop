@@ -47,7 +47,7 @@ The user works in separate FreeBSD systems (jails), as with distributions in WSL
 | Project name | bsdhop (decided 2026-12-29; until then the project was called bsdbox) | Short, convenient as a command, does not contain "WSL", "Windows" or "FreeBSD". The name bsdbox was given up because the FreeBSD source tree already has a tool with that name (`tools/bsdbox`, a small program similar to busybox), and there was an older system called BSDBox (2004–2005, on SourceForge) |
 | Language on the macOS side | Swift | Virtualization.framework is an API for Swift and Objective-C, with no intermediate layer |
 | Hardware | A Mac with Apple Silicon | The FreeBSD image must be arm64 (in the file name: arm64-aarch64) |
-| Supported macOS | Only macOS 27, the version on which bsdhop is tested (decided 2026-12-31). Older versions of macOS and older hardware are not supported | The README promised macOS 13 or later, but nothing older than 27 was tested. All own tests so far were on a Mac with M1 |
+| Supported macOS | Only macOS 27, the version on which bsdhop is tested (decided 2026-12-31). Older versions of macOS and older hardware are not supported, but the program does not block them: it may work there, without any promise | The README promised macOS 13 or later, but nothing older than 27 was tested. All own tests so far were on a Mac with M1 |
 | Virtualization API | Virtualization.framework | Apple's built-in API for virtual machines |
 | Boot method | VZEFIBootLoader (macOS 13 or later) | Apple describes VZLinuxBootLoader as loading a Linux kernel |
 | FreeBSD version | 16.0-CURRENT snapshot from 2026-12-28 (decided 2026-12-29) | It has a system console on the virtio port. Release 15.2 does not (table below) |
@@ -217,7 +217,6 @@ Smaller tasks from the same comparison. They can be done at any time, also betwe
 | --- | --- | --- | --- |
 | Measuring the speed of the GPU | – | S | The plan has numbers for the same OpenGL test on the GPU and on the processor. The GPU is the main difference from other projects, and there is no number for it yet |
 | Installation with Homebrew | jailrun, bsdkrun, jailmachine | S | `brew install` installs bsdhop, and `bsdhop setup` then prepares FreeBSD. `bsdhop update` and `bsdhop uninstall` do not damage what Homebrew installed |
-| Limiting the program to macOS 27 | – | S | `install.sh` refuses older versions, `Package.swift` names macOS 27, the checks for older versions are gone from the code, and the pages in `docs/` say the same as the README |
 | Automatic builds and tests on GitHub | – | S | This is S2 in "Security improvements". It also gives users a reason to trust the project |
 | A read-only option for `--share` | Cube, jailmachine | S | This is a part of S4 in "Security improvements". A system can read the directory and cannot change it |
 
